@@ -7,5 +7,9 @@ node_modules
 !.vscode/extensions.json
 .idea
 
-# Tauri build output
-src-tauri/target
+# Historical local build output (no longer part of the application)
+/src-tauri/
+/target/
+/dist/
+/benchmark-results/
+/benchmark-*.log

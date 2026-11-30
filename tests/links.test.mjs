@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const script = readFileSync(new URL('../src-tauri/src/links.js', import.meta.url), 'utf8');
+const script = readFileSync(new URL('../src/links.js', import.meta.url), 'utf8');
 const blobUrl = 'blob:https://www.messenger.com/attachment-id';
 
 // Exercise the injected production script. These records are download requests,
@@ -13,8 +13,14 @@ function webview() {
   const pageListeners = new Map();
   const downloadRequests = [];
   const children = new Set();
+  const nativePopups = [];
+  const popupReference = {};
   const window = {
     location: { href: 'https://www.messenger.com/t/123' },
+    open(url) {
+      nativePopups.push(new URL(String(url || 'about:blank'), this.location.href).href);
+      return popupReference;
+    },
     addEventListener(type, listener) {
       const handlers = pageListeners.get(type) ?? [];
       handlers.push(listener);
@@ -59,8 +65,9 @@ function webview() {
     createElement(tag) { assert.equal(tag, 'a'); return anchor(''); },
     documentElement: { appendChild(link) { children.add(link); } },
   };
+  const originalOpen = window.open;
   vm.runInNewContext(script, { document, window, URL });
-  return { window, anchor, click, downloadRequests, children };
+  return { window, anchor, click, downloadRequests, children, nativePopups, popupReference, originalOpen };
 }
 
 for (const name of ['faktura ąę.pdf', '']) {
@@ -85,20 +92,22 @@ for (const target of ['', '_blank']) {
   });
 }
 
-test('window.open(blob) triggers a download, never blob navigation', () => {
+test('window.open(blob) reaches the native popup policy without a JS override', () => {
   const app = webview();
-  assert.equal(app.window.open(blobUrl), null);
-  assert.deepEqual(app.downloadRequests, [{ href: blobUrl, name: '' }]);
+  assert.equal(app.window.open, app.originalOpen);
+  assert.equal(app.window.open(blobUrl), app.popupReference);
+  assert.deepEqual(app.nativePopups, [blobUrl]);
+  assert.deepEqual(app.downloadRequests, []);
   assert.equal(app.window.location.href, 'https://www.messenger.com/t/123');
 });
 
-test('new-tab Facebook click reaches the native navigation policy once', () => {
+test('new-tab Facebook click is left to the native popup handler', () => {
   const app = webview();
   const url = 'https://www.facebook.com/?locale=pl_PL';
   const event = app.click(app.anchor(url, { target: '_blank' }));
-  assert.equal(event.defaultPrevented, true);
-  assert.equal(event.stopped, true);
-  assert.equal(app.window.location.href, url);
+  assert.equal(event.defaultPrevented, false);
+  assert.equal(event.stopped, false);
+  assert.equal(app.window.location.href, 'https://www.messenger.com/t/123');
   assert.deepEqual(app.downloadRequests, []);
 });
 
@@ -106,8 +115,8 @@ for (const modifiers of [{ type: 'auxclick', button: 1 }, { ctrlKey: true }, { m
   test(`modified click reaches native navigation (${JSON.stringify(modifiers)})`, () => {
     const app = webview();
     const url = 'https://example.com/';
-    assert.equal(app.click(app.anchor(url), modifiers).defaultPrevented, true);
-    assert.equal(app.window.location.href, url);
+    assert.equal(app.click(app.anchor(url), modifiers).defaultPrevented, false);
+    assert.equal(app.window.location.href, 'https://www.messenger.com/t/123');
   });
 }
 
@@ -151,17 +160,19 @@ test('page handlers can cancel download requests', () => {
   assert.deepEqual(app.downloadRequests, []);
 });
 
-test('intercepted links do not reach a second page click handler', () => {
+test('ordinary external links retain native and page click behavior', () => {
   const app = webview();
   let pageClicks = 0;
   app.window.addEventListener('click', () => pageClicks++);
   app.click(app.anchor('https://example.com/', { target: '_blank' }));
-  assert.equal(pageClicks, 0);
-  assert.equal(app.window.location.href, 'https://example.com/');
+  assert.equal(pageClicks, 1);
+  assert.equal(app.window.location.href, 'https://www.messenger.com/t/123');
 });
 
-test('window.open resolves relative URLs before native routing', () => {
+test('window.open keeps its native reference and relative URL behavior', () => {
   const app = webview();
-  app.window.open('/t/456');
-  assert.equal(app.window.location.href, 'https://www.messenger.com/t/456');
+  assert.equal(app.window.open('/t/456'), app.popupReference);
+  assert.deepEqual(app.nativePopups, ['https://www.messenger.com/t/456']);
+  assert.equal(app.window.open(''), app.popupReference);
+  assert.equal(app.window.open, app.originalOpen);
 });

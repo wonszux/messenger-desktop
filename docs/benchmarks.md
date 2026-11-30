@@ -1,0 +1,123 @@
+# Measurements and reproducibility
+
+## Environment and baseline
+
+Baseline commit: `26ff3be5f8fcc9aed0db7ae9bec9f3ae79047d47`. Windows 11 Pro
+10.0.26300, WebView2 158.0.4370.45, rustc/cargo 1.99.1, x86_64 MSVC. Baseline
+was also built and tested from a separate detached worktree. Original prebuilt
+artifacts have no independently established provenance; their sizes are
+separated from the rebuilt baseline. See baseline.json and measurements.json.
+
+| Metric | Baseline Tauri | Native Wry/Tao | Interpretation |
+|---|---:|---:|---|
+| Historical executable | 3,119,616 B | n/a | Existing local artifact |
+| Rebuilt executable, s/full LTO | 3,089,408 B | 940,544 B | Final native build uses static CRT; baseline uses dynamic CRT |
+| Historical/new installer | 1,140,544 B | 2,176,334 B | New installer embeds signed Evergreen bootstrapper; old one fetched it |
+| Windows direct build/runtime dependencies | 7 | 8 | Explicit libraries replace framework APIs |
+| Windows reachable dependency packages | 250 | 102 | Unique Cargo package IDs, excludes app; includes build deps |
+| Windows transitive packages excluding direct | 243 | 94 | Not a count of linked libraries or runtime processes |
+| Portable lockfile packages excluding app | 473 | 259 | Includes other-target packages |
+| Clean build, median of three | 172.381 s (171.339–178.492) | 52.701 s (52.093–53.128) | Fresh Cargo targets; warm registry/cache; shell wall time |
+| Controlled title edit release rebuild, median of three | 86.038 s (83.845–88.653) | 10.786 s (10.726–10.787) | Reuses dependencies; release incremental compiler remains off |
+| First unchanged follow-up after clean build, median of three | 81.222 s (80.171–83.536) | 0.589 s (0.569–0.605) | Baseline recompiles app again; not a steady no-op |
+| Steady no-change build, median of three | 0.918 s (0.909–1.003) | 0.541 s (0.522–0.567) | Existing settled target; includes Cargo overhead |
+| Installed app footprint | Not measured | Not measured | Installer not run on the user's installation |
+| Cold/warm start and actual Messenger readiness | Not measured | Not measured | Native window creation is not web app readiness |
+| Wrapper and full-tree private bytes | Not measured comparably | Not measured comparably | Working set is not private bytes |
+| CPU active/idle/minimized, long-session growth | Not measured | Not measured | Requires equivalent session/cache and account scenarios |
+| Graceful process-tree exit | Not measured | Local fixture tree exited | Real-account and crash cases pending |
+
+No RAM, CPU, call reliability or Messenger startup improvement is claimed from
+binary/dependency size alone. An earlier isolated native startup exposed a
+responsive process and WebView2 children, but this was not a comparable GUI
+benchmark. No cookies, encryption keys, history or real account data were read.
+
+## Build profile experiment
+
+The requested starting release profile (s, full LTO, one codegen unit, abort,
+strip) is retained. The measurement script compares 2/3/s/z with thin/full LTO
+without changing Cargo.toml, using three fresh target directories per option
+and three immediate no-change builds. It records wall seconds and EXE bytes,
+then reports median and min/max. A fresh Cargo target is a clean compilation,
+not an OS-cold filesystem/cache condition. Registry/download caches remain warm.
+The baseline performs an additional app rebuild on its first unchanged follow-up;
+the cause was not fully isolated. Subsequent settled no-op builds are reported
+separately. Do not equate that first follow-up with general incremental latency.
+The separate rebuild script changes the same visible window-title literal in
+isolated sources three times, restoring the exact bytes afterwards. It measures
+an application-only release rebuild, not Rust's debug incremental compiler.
+
+The following exploratory profile runs preceded the final static-CRT deployment
+fix. Each uses three clean targets and the dynamic CRT. Final before/after
+numbers above are remeasured for the deployed static-CRT s/full build.
+
+| Native profile (dynamic CRT exploration) | EXE bytes | Clean build median s | Min–max s |
+|---|---:|---:|---:|
+| s / full LTO | 825,856 | 57.629 | 54.272–58.313 |
+| s / thin LTO | 867,840 | 55.666 | 54.983–57.908 |
+| 2 / thin LTO | 959,488 | 57.424 | 56.026–58.978 |
+| 3 / thin LTO | 987,136 | 57.841 | 56.301–59.855 |
+| z / thin LTO | 820,224 | 52.186 | 50.474–54.119 |
+
+z/thin saved only 5,632 bytes against s/full in that exploration. Without runtime
+evidence, this does not justify replacing the starting profile. The static CRT
+adds 114,688 bytes versus the initial s/full build, in return for removing the
+undeclared VC++ DLL prerequisite. The earlier preliminary single build/rebuild
+timings remain in baseline.json; they are not used as the controlled comparison.
+
+```powershell
+./scripts/measure-builds.ps1 -Manifest Cargo.toml -BinaryName messenger-desktop
+./scripts/measure-builds.ps1 -Manifest C:/path/to/baseline/src-tauri/Cargo.toml -BinaryName messenger-desktop-tauri -OutputDirectory benchmark-results/baseline-builds
+./scripts/dependency-counts.ps1
+./scripts/measure-rebuilds.ps1 -Manifest C:/isolated-source/Cargo.toml -TitleSource C:/isolated-source/src/window.rs -TargetDirectory benchmark-results/rebuild-cache
+```
+
+Each run uses its own GUID target directory and deletes only that generated
+directory after validating that it stays inside the measurement workspace.
+Use -KeepTargets to retain artifacts. Run baseline and candidate sequentially,
+on AC power with similar background load, and record toolchain, runtime, OS and
+power mode. No UPX or executable packer is used.
+The measurement scripts change to the selected manifest's directory so this
+checkout's Cargo config cannot accidentally alter the baseline's linkage flags.
+
+## Runtime measurement protocol
+
+The repeatable script collects process-tree private bytes, wrapper private bytes,
+wrapper threads and CPU-second deltas, with process identity/ownership checks:
+
+```powershell
+./scripts/measure-runtime.ps1 -Executable ./target/release/messenger-desktop.exe -InteractivePhases -OutputDirectory benchmark-results/native-runtime
+./scripts/measure-runtime.ps1 -Executable C:/path/to/baseline.exe -InteractivePhases -OutputDirectory benchmark-results/baseline-runtime
+```
+
+It creates fresh isolated directories per round, runs fresh-profile then
+warm-profile launches sequentially, and applies both MESSENGER_DATA_DIR and the
+engine's WEBVIEW2_USER_DATA_FOLDER override so the unmodified baseline can be
+isolated too. Verify the actual runtime folder before any account benchmark.
+Profile-fresh is not equivalent to an OS-cold start. Never point the script at
+a live profile or run competing instances. For an authenticated comparison use
+explicitly prepared disposable sessions and document the state; never export
+tokens or encryption material to the measurements.
+
+Interactive phases ask the operator to activate, minimize and restore the app.
+No foreground/minimized state is guessed from private bytes. Actual web readiness
+must be timed separately against a consistent visible criterion (conversation
+list usable and expected history loaded), across at least three repetitions.
+The script deliberately leaves messengerReadyMs null rather than substituting
+window-handle time, page-load completion or process existence.
+
+Compute CPU from tree CPU-second delta divided by the **actual** elapsed interval;
+report percent of one logical CPU and optionally normalize by processor count.
+Discard the first delta in every phase. Report per-run medians and range across
+runs; retain raw samples. Sum private bytes only for descendants of the isolated
+wrapper, not all WebView2 processes. Do not sum shared working sets. GUI sampling
+and background app activity can perturb startup: describe that overhead.
+The one-second process snapshots can miss short-lived workers that start and
+exit between samples; use these as sampled measurements, not an ETW CPU trace.
+
+For long sessions use SampleSeconds up to 3600 and observe delivery/calls while
+minimized. After requesting normal close the script waits for the wrapper and
+checks the identities of owned descendants, stopping rather than starting the
+next profile run if survivors remain. Abnormal early exit is not a successful
+benchmark. No arbitrary Chromium flags, cache clearing, GPU changes or suspension
+are used. Compare changes in memory target only after real call/delivery tests.

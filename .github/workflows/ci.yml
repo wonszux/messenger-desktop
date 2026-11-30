@@ -1,0 +1,90 @@
+name: Native checks and artifacts
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: node --test tests/*.test.mjs
+      - run: cargo build --release --locked
+      - name: Check Windows CRT imports
+        shell: pwsh
+        run: |
+          $vswhere = 'C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe'
+          $dumpbin = & $vswhere -latest -products '*' -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe' | Select-Object -First 1
+          if (-not $dumpbin) { throw 'MSVC import inspection tool unavailable' }
+          $imports = & $dumpbin /DEPENDENTS target/release/messenger-desktop.exe
+          if ($LASTEXITCODE -ne 0 -or $imports -match 'VCRUNTIME|MSVCP140') { throw 'Unexpected dynamic VC++ runtime dependency' }
+      - name: Install NSIS
+        run: choco install nsis --no-progress -y
+      - name: Package per-user installer
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -SkipBuild -Makensis 'C:/Program Files (x86)/NSIS/makensis.exe'
+      - name: Native fixture probe (no account)
+        shell: pwsh
+        run: |
+          $product = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = "HKLM:/SOFTWARE/WOW6432Node/Microsoft/EdgeUpdate/Clients/$product", "HKCU:/SOFTWARE/Microsoft/EdgeUpdate/Clients/$product"
+          $versions = @($keys | ForEach-Object { (Get-ItemProperty -LiteralPath $_ -Name pv -ErrorAction SilentlyContinue).pv } | Where-Object { $_ -and ([version]$_ -ge [version]'114.0.0.0') })
+          if (-not $versions.Count) {
+            # Packaging verified this official bootstrapper's Microsoft signature.
+            $bootstrap = (Resolve-Path dist/MicrosoftEdgeWebview2Setup.exe).Path
+            $setup = Start-Process -FilePath $bootstrap -ArgumentList '/silent', '/install' -WindowStyle Hidden -Wait -PassThru
+            if ($setup.ExitCode -notin 0,3010) { throw 'CI WebView2 installation failed' }
+          }
+          $env:MESSENGER_DATA_DIR = Join-Path $env:RUNNER_TEMP ('messenger-probe-' + [guid]::NewGuid().ToString('N'))
+          cargo run --locked --example native-smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: messenger-windows-x64-unsigned
+          path: |
+            target/release/messenger-desktop.exe
+            dist/Messenger_1.0.0_x64-setup.exe
+            dist/SHA256SUMS
+          if-no-files-found: error
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo check --locked --all-targets
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: sh scripts/package-macos.sh
+      - name: Preserve app bundle permissions
+        run: ditto -c -k --sequesterRsrc --keepParent dist/Messenger.app dist/Messenger-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: messenger-${{ matrix.runner }}-unsigned
+          path: dist/Messenger-macos.zip
+          if-no-files-found: error

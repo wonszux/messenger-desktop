@@ -1,0 +1,4 @@
+# Keep the per-user Windows app independent of a machine-wide VC++ redist.
+# This is a CRT linkage choice, not a browser or security configuration change.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

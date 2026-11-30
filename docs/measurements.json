@@ -1,0 +1,639 @@
+{
+  "measuredAt": "2026-11-30T23:25:55.5924667+01:00",
+  "baselineCommit": "26ff3be5f8fcc9aed0db7ae9bec9f3ae79047d47",
+  "branch": "refactor/native-wry-tao",
+  "environment": {
+    "os": "Windows 11 Pro 10.0.26300",
+    "webview2": "158.0.4370.45",
+    "rust": "1.99.1",
+    "msvc": "14.51.36260.0",
+    "cpu": [
+      {
+        "Name": "Intel(R) Core(TM) i5-10600KF CPU @ 4.10GHz",
+        "NumberOfLogicalProcessors": 12
+      }
+    ],
+    "conditions": "Sequential local workstation builds; registry cache warm; background load not fully isolated; three repetitions per reported group"
+  },
+  "baseline": {
+    "commit": "26ff3be5f8fcc9aed0db7ae9bec9f3ae79047d47",
+    "date": "2026-11-30T21:48:40.4025818+01:00",
+    "oldExeBytes": 3119616,
+    "oldInstallerBytes": 1140544,
+    "lockPackages": 474,
+    "os": "Windows 11 Pro 10.0.26300",
+    "webview2": "158.0.4370.45",
+    "rust": "1.99.1",
+    "note": "Historical artifact provenance not established. Rebuilt baseline and tests completed; real account/runtime benchmarks not performed.",
+    "rebuiltExeBytes": 3089408,
+    "cleanBuildSecondsSingleSample": 178.2557598,
+    "rebuildSecondsSingleSample": 89.4506966
+  },
+  "dependencies": {
+    "baselineWindowsDirect": 7,
+    "baselineWindowsReachable": 250,
+    "baselinePortableLockExcludingApp": 473,
+    "native": {
+      "windowsDirect": 8,
+      "windowsDependencies": 102,
+      "allLockPackages": 259
+    }
+  },
+  "baselineBuildSamples": [
+    {
+      "configuration": "s-full",
+      "run": 1,
+      "kind": "clean",
+      "seconds": 178.4920075,
+      "exeBytes": 3089408
+    },
+    {
+      "configuration": "s-full",
+      "run": 1,
+      "kind": "no-change",
+      "seconds": 83.5355116,
+      "exeBytes": 3089408
+    },
+    {
+      "configuration": "s-full",
+      "run": 2,
+      "kind": "clean",
+      "seconds": 171.3387487,
+      "exeBytes": 3089408
+    },
+    {
+      "configuration": "s-full",
+      "run": 2,
+      "kind": "no-change",
+      "seconds": 81.2224325,
+      "exeBytes": 3089408
+    },
+    {
+      "configuration": "s-full",
+      "run": 3,
+      "kind": "clean",
+      "seconds": 172.3813002,
+      "exeBytes": 3089408
+    },
+    {
+      "configuration": "s-full",
+      "run": 3,
+      "kind": "no-change",
+      "seconds": 80.1707663,
+      "exeBytes": 3089408
+    }
+  ],
+  "baselineBuildSummary": [
+    {
+      "group": "s-full, clean",
+      "medianSeconds": 172.3813002,
+      "minSeconds": 171.3387487,
+      "maxSeconds": 178.4920075,
+      "exeBytes": 3089408
+    },
+    {
+      "group": "s-full, no-change",
+      "medianSeconds": 81.2224325,
+      "minSeconds": 80.1707663,
+      "maxSeconds": 83.5355116,
+      "exeBytes": 3089408
+    }
+  ],
+  "baselineTitleEdit": {
+    "kind": "release wrapper rebuild after a controlled title edit",
+    "samples": [
+      83.8453039,
+      88.6527555,
+      86.0384003
+    ],
+    "medianSeconds": 86.0384003,
+    "minSeconds": 83.8453039,
+    "maxSeconds": 88.6527555
+  },
+  "baselineSteady": {
+    "samples": [
+      1.0029812,
+      0.908686,
+      0.917647
+    ],
+    "medianSeconds": 0.917647,
+    "minSeconds": 0.908686,
+    "maxSeconds": 1.0029812
+  },
+  "nativeFinalBuildSamples": [
+    {
+      "configuration": "s-full",
+      "run": 1,
+      "kind": "clean",
+      "seconds": 53.1283892,
+      "exeBytes": 940544
+    },
+    {
+      "configuration": "s-full",
+      "run": 1,
+      "kind": "no-change",
+      "seconds": 0.5691284,
+      "exeBytes": 940544
+    },
+    {
+      "configuration": "s-full",
+      "run": 2,
+      "kind": "clean",
+      "seconds": 52.093203,
+      "exeBytes": 940544
+    },
+    {
+      "configuration": "s-full",
+      "run": 2,
+      "kind": "no-change",
+      "seconds": 0.5891636,
+      "exeBytes": 940544
+    },
+    {
+      "configuration": "s-full",
+      "run": 3,
+      "kind": "clean",
+      "seconds": 52.7010853,
+      "exeBytes": 940544
+    },
+    {
+      "configuration": "s-full",
+      "run": 3,
+      "kind": "no-change",
+      "seconds": 0.6045239,
+      "exeBytes": 940544
+    }
+  ],
+  "nativeFinalBuildSummary": [
+    {
+      "group": "s-full, clean",
+      "medianSeconds": 52.7010853,
+      "minSeconds": 52.093203,
+      "maxSeconds": 53.1283892,
+      "exeBytes": 940544
+    },
+    {
+      "group": "s-full, no-change",
+      "medianSeconds": 0.5891636,
+      "minSeconds": 0.5691284,
+      "maxSeconds": 0.6045239,
+      "exeBytes": 940544
+    }
+  ],
+  "nativeFinalTitleEdit": {
+    "kind": "release wrapper rebuild after a controlled title edit",
+    "samples": [
+      10.7255236,
+      10.7865115,
+      10.7857889
+    ],
+    "medianSeconds": 10.7857889,
+    "minSeconds": 10.7255236,
+    "maxSeconds": 10.7865115
+  },
+  "nativeFinalSteady": {
+    "samples": [
+      0.5666539,
+      0.5408942,
+      0.5224837
+    ],
+    "medianSeconds": 0.5408942,
+    "minSeconds": 0.5224837,
+    "maxSeconds": 0.5666539
+  },
+  "dynamicCrtExploratoryProfiles": {
+    "note": "Before final deployment/ownership hardening; dynamic CRT",
+    "samples": [
+      {
+        "configuration": "s-full",
+        "run": 1,
+        "kind": "clean",
+        "seconds": 58.3132934,
+        "exeBytes": 825856
+      },
+      {
+        "configuration": "s-full",
+        "run": 1,
+        "kind": "no-change",
+        "seconds": 0.5878621,
+        "exeBytes": 825856
+      },
+      {
+        "configuration": "s-full",
+        "run": 2,
+        "kind": "clean",
+        "seconds": 57.6294938,
+        "exeBytes": 825856
+      },
+      {
+        "configuration": "s-full",
+        "run": 2,
+        "kind": "no-change",
+        "seconds": 0.568954,
+        "exeBytes": 825856
+      },
+      {
+        "configuration": "s-full",
+        "run": 3,
+        "kind": "clean",
+        "seconds": 54.2716326,
+        "exeBytes": 825856
+      },
+      {
+        "configuration": "s-full",
+        "run": 3,
+        "kind": "no-change",
+        "seconds": 0.5654043,
+        "exeBytes": 825856
+      },
+      {
+        "configuration": "s-thin",
+        "run": 1,
+        "kind": "clean",
+        "seconds": 54.9830299,
+        "exeBytes": 867840
+      },
+      {
+        "configuration": "s-thin",
+        "run": 1,
+        "kind": "no-change",
+        "seconds": 0.6476025,
+        "exeBytes": 867840
+      },
+      {
+        "configuration": "s-thin",
+        "run": 2,
+        "kind": "clean",
+        "seconds": 55.6655929,
+        "exeBytes": 867840
+      },
+      {
+        "configuration": "s-thin",
+        "run": 2,
+        "kind": "no-change",
+        "seconds": 0.5675818,
+        "exeBytes": 867840
+      },
+      {
+        "configuration": "s-thin",
+        "run": 3,
+        "kind": "clean",
+        "seconds": 57.9076091,
+        "exeBytes": 867840
+      },
+      {
+        "configuration": "s-thin",
+        "run": 3,
+        "kind": "no-change",
+        "seconds": 0.3555577,
+        "exeBytes": 867840
+      },
+      {
+        "configuration": "2-thin",
+        "run": 1,
+        "kind": "clean",
+        "seconds": 56.0261105,
+        "exeBytes": 959488
+      },
+      {
+        "configuration": "2-thin",
+        "run": 1,
+        "kind": "no-change",
+        "seconds": 0.569716,
+        "exeBytes": 959488
+      },
+      {
+        "configuration": "2-thin",
+        "run": 2,
+        "kind": "clean",
+        "seconds": 57.4241816,
+        "exeBytes": 959488
+      },
+      {
+        "configuration": "2-thin",
+        "run": 2,
+        "kind": "no-change",
+        "seconds": 0.5757883,
+        "exeBytes": 959488
+      },
+      {
+        "configuration": "2-thin",
+        "run": 3,
+        "kind": "clean",
+        "seconds": 58.9775356,
+        "exeBytes": 959488
+      },
+      {
+        "configuration": "2-thin",
+        "run": 3,
+        "kind": "no-change",
+        "seconds": 0.5830389,
+        "exeBytes": 959488
+      },
+      {
+        "configuration": "3-thin",
+        "run": 1,
+        "kind": "clean",
+        "seconds": 57.841102,
+        "exeBytes": 987136
+      },
+      {
+        "configuration": "3-thin",
+        "run": 1,
+        "kind": "no-change",
+        "seconds": 0.5697604,
+        "exeBytes": 987136
+      },
+      {
+        "configuration": "3-thin",
+        "run": 2,
+        "kind": "clean",
+        "seconds": 56.3012855,
+        "exeBytes": 987136
+      },
+      {
+        "configuration": "3-thin",
+        "run": 2,
+        "kind": "no-change",
+        "seconds": 0.5628387,
+        "exeBytes": 987136
+      },
+      {
+        "configuration": "3-thin",
+        "run": 3,
+        "kind": "clean",
+        "seconds": 59.8554689,
+        "exeBytes": 987136
+      },
+      {
+        "configuration": "3-thin",
+        "run": 3,
+        "kind": "no-change",
+        "seconds": 0.5772665,
+        "exeBytes": 987136
+      },
+      {
+        "configuration": "z-thin",
+        "run": 1,
+        "kind": "clean",
+        "seconds": 50.473794,
+        "exeBytes": 820224
+      },
+      {
+        "configuration": "z-thin",
+        "run": 1,
+        "kind": "no-change",
+        "seconds": 0.5634736,
+        "exeBytes": 820224
+      },
+      {
+        "configuration": "z-thin",
+        "run": 2,
+        "kind": "clean",
+        "seconds": 54.1194248,
+        "exeBytes": 820224
+      },
+      {
+        "configuration": "z-thin",
+        "run": 2,
+        "kind": "no-change",
+        "seconds": 0.5686619,
+        "exeBytes": 820224
+      },
+      {
+        "configuration": "z-thin",
+        "run": 3,
+        "kind": "clean",
+        "seconds": 52.1859331,
+        "exeBytes": 820224
+      },
+      {
+        "configuration": "z-thin",
+        "run": 3,
+        "kind": "no-change",
+        "seconds": 0.5723492,
+        "exeBytes": 820224
+      }
+    ],
+    "summary": [
+      {
+        "group": "2-thin, clean",
+        "medianSeconds": 57.4241816,
+        "minSeconds": 56.0261105,
+        "maxSeconds": 58.9775356,
+        "exeBytes": 959488
+      },
+      {
+        "group": "2-thin, no-change",
+        "medianSeconds": 0.5757883,
+        "minSeconds": 0.569716,
+        "maxSeconds": 0.5830389,
+        "exeBytes": 959488
+      },
+      {
+        "group": "3-thin, clean",
+        "medianSeconds": 57.841102,
+        "minSeconds": 56.3012855,
+        "maxSeconds": 59.8554689,
+        "exeBytes": 987136
+      },
+      {
+        "group": "3-thin, no-change",
+        "medianSeconds": 0.5697604,
+        "minSeconds": 0.5628387,
+        "maxSeconds": 0.5772665,
+        "exeBytes": 987136
+      },
+      {
+        "group": "s-full, clean",
+        "medianSeconds": 57.6294938,
+        "minSeconds": 54.2716326,
+        "maxSeconds": 58.3132934,
+        "exeBytes": 825856
+      },
+      {
+        "group": "s-full, no-change",
+        "medianSeconds": 0.568954,
+        "minSeconds": 0.5654043,
+        "maxSeconds": 0.5878621,
+        "exeBytes": 825856
+      },
+      {
+        "group": "s-thin, clean",
+        "medianSeconds": 55.6655929,
+        "minSeconds": 54.9830299,
+        "maxSeconds": 57.9076091,
+        "exeBytes": 867840
+      },
+      {
+        "group": "s-thin, no-change",
+        "medianSeconds": 0.5675818,
+        "minSeconds": 0.3555577,
+        "maxSeconds": 0.6476025,
+        "exeBytes": 867840
+      },
+      {
+        "group": "z-thin, clean",
+        "medianSeconds": 52.1859331,
+        "minSeconds": 50.473794,
+        "maxSeconds": 54.1194248,
+        "exeBytes": 820224
+      },
+      {
+        "group": "z-thin, no-change",
+        "medianSeconds": 0.5686619,
+        "minSeconds": 0.5634736,
+        "maxSeconds": 0.5723492,
+        "exeBytes": 820224
+      }
+    ]
+  },
+  "artifacts": [
+    {
+      "name": "messenger-desktop.exe",
+      "bytes": 940544,
+      "sha256": "da94039cb2cb2abc600d21dc2ccc234b038260e6a7f74614b2ce6ee8e884c4d2"
+    },
+    {
+      "name": "Messenger_1.0.0_x64-setup.exe",
+      "bytes": 2176334,
+      "sha256": "136f3c4edc0cfa58b09efb247df9a729486f03f011cc8adb3ad90a03c27d4440"
+    }
+  ],
+  "validation": {
+    "windowsRustUnitTests": 8,
+    "javaScriptTests": 16,
+    "fmt": "pass",
+    "windowsClippy": "pass",
+    "finalWeakOwnershipNativeProbe": "pass",
+    "staticCrtProbePreviousRuns": 3,
+    "probeIsolationGuard": "rejects overrides before creating a profile",
+    "appleTypesAndClippy": "both architectures pass with DOCS_RS native exception-helper bypass; not a native build",
+    "macosCi": "prepared, not executed",
+    "installer": "compiled, not executed",
+    "accountFlows": "not verified"
+  },
+  "unmeasured": [
+    "installed footprint",
+    "actual cold/warm Messenger readiness",
+    "comparable wrapper/private process-tree bytes",
+    "active/idle/minimized CPU",
+    "long session growth",
+    "account/call and crash behavior"
+  ],
+  "finalSourceHashes": [
+    {
+      "path": ".cargo/config.toml",
+      "sha256": "a7dd8303a95c69613fc6cbf2b27492e694dcf73bdbb9c17a69be2bb28ee36f21"
+    },
+    {
+      "path": "build.rs",
+      "sha256": "e33f2f90f4fda35e4708792c21039a4843db6d7b94636e7644afe72bc90d509d"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha256": "e3e50e7cfa36b9e3a39a2d5694fb2c91f590f1e0a72c0ba1601422464088f260"
+    },
+    {
+      "path": "Cargo.toml",
+      "sha256": "0a27624aef4d63ac9282137639925de1a09afbe4b5418e9752e0a4457a6ea842"
+    },
+    {
+      "path": "resources/app.manifest",
+      "sha256": "182b31ac468cadba38238362878ecdad72fb225ffcd67f3d82d0d31442b509fc"
+    },
+    {
+      "path": "resources/icon.icns",
+      "sha256": "3dc10493b7de48a61de58f768f8a5708d3a44a068c148cedf0502b9b9b71ba5d"
+    },
+    {
+      "path": "resources/icon.ico",
+      "sha256": "392206b573a809997f3ff16fe68f456a52e931c372107eade9572b329bbe3321"
+    },
+    {
+      "path": "resources/Info.plist",
+      "sha256": "3ae411b216e2bc20a256fd443b770300b5bed5aa699b55ede918a8d2de6ee83a"
+    },
+    {
+      "path": "resources/windows.rc",
+      "sha256": "7542f1f39066228eca2e4bd0707b7c2c4d7976bd64efd66b7d19c57a5d141c70"
+    },
+    {
+      "path": "src/app.rs",
+      "sha256": "3167c32c0bf2b18d4ea87cca2a3394defd2cb139756fc7a26dd0d777b3045f03"
+    },
+    {
+      "path": "src/downloads.rs",
+      "sha256": "68a25785525d12a738cea20090d7fbe5015aa8a560cb02e8b71d9453f9971515"
+    },
+    {
+      "path": "src/errors.rs",
+      "sha256": "17a9810c2cc673ffe69891b023f4d9e3dbcfc632e34939700ccc6434bedd3ddf"
+    },
+    {
+      "path": "src/links.js",
+      "sha256": "a81bcb3413351f5a09110a9202be13ee46041b9eaf0ae6d094cee1d38188c7c7"
+    },
+    {
+      "path": "src/main.rs",
+      "sha256": "32a1b7f0e48bf309361ae0330eec4c260f7f71b132df82c805f691e1cc61d473"
+    },
+    {
+      "path": "src/navigation.rs",
+      "sha256": "b32b5fc2c59b750d1f77b09af68c348632f90167b23c6c7abf1e92e41e6cb1e4"
+    },
+    {
+      "path": "src/paths.rs",
+      "sha256": "a45fdce79fa93f7cd703d5152414156191c5a479311cc4a15486db6c42b85581"
+    },
+    {
+      "path": "src/platform/macos.rs",
+      "sha256": "09be67e98dd8e668b3ede6e6e5e160258d4b3815cdc2bf31743d8b43a0c24edb"
+    },
+    {
+      "path": "src/platform/mod.rs",
+      "sha256": "61621fe59f879df2d1423f17fdf1f3403daa97373f9bca5b1e7ae9d04386a76b"
+    },
+    {
+      "path": "src/platform/windows.rs",
+      "sha256": "f857c5fd1ed57e7268891a6d2e439a886e0dc2eb8f257b5d7df87105c5b8b5c1"
+    },
+    {
+      "path": "src/webview.rs",
+      "sha256": "f2145f7818ba9f15e1d4132b50d4280c2478a60c9ab33a5bfd8b5067b0650850"
+    },
+    {
+      "path": "src/window.rs",
+      "sha256": "8f06806d2d0204961a28963d9443b4aa95f9065408f53be2ef19e38c63c82684"
+    },
+    {
+      "path": "installer\\messenger.nsi",
+      "sha256": "d167f8fbd73949dfd09031167e64f6240bce525b485d37dfeb1c369a43257dad"
+    },
+    {
+      "path": "scripts\\package-windows.ps1",
+      "sha256": "298630743f03a5cce22a8c53b103cb71316a282ef33be74a4ffa310ae3b64f94"
+    },
+    {
+      "path": "scripts\\measure-builds.ps1",
+      "sha256": "66f3aa0be902cf174504eff59b4974fedb260c8ba248236e4f76c145865d182f"
+    },
+    {
+      "path": "scripts\\measure-rebuilds.ps1",
+      "sha256": "397d3eb8b48337650c5cd3578057f26cd937cc3b9ea42f7379c3bee141e9aadb"
+    },
+    {
+      "path": "scripts\\measure-runtime.ps1",
+      "sha256": "d7163f0e466d2609d343a793e9cb089655d4c1cf76394dabdf19d1b211d186aa"
+    }
+  ],
+  "bootstrapper": {
+    "bytes": 1841888,
+    "sha256": "32b9a5803be0d338b20f3faf9bd0932bead82320158c03d3807eddca081494b4",
+    "signatureStatus": "Valid",
+    "signer": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+  },
+  "sourceRevision": "Uncommitted review branch; finalSourceHashes identify the measured implementation. No release published.",
+  "requiredWebView2ApiRuntimeMajor": 114,
+  "fixtureSourceHash": "638ab5ea5e175d6dc2cbccbdf74cea05183759dfcbffe0390326ddedbc26f557"
+}

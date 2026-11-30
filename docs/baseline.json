@@ -1,0 +1,14 @@
+{
+  "commit": "26ff3be5f8fcc9aed0db7ae9bec9f3ae79047d47",
+  "date": "2026-11-30T21:48:40.4025818+01:00",
+  "oldExeBytes": 3119616,
+  "oldInstallerBytes": 1140544,
+  "lockPackages": 474,
+  "os": "Windows 11 Pro 10.0.26300",
+  "webview2": "158.0.4370.45",
+  "rust": "1.99.1",
+  "note": "Historical artifact provenance not established. Rebuilt baseline and tests completed; real account/runtime benchmarks not performed.",
+  "rebuiltExeBytes": 3089408,
+  "cleanBuildSecondsSingleSample": 178.2557598,
+  "rebuildSecondsSingleSample": 89.4506966
+}

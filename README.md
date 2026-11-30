@@ -1,74 +1,60 @@
 # Messenger Desktop
 
-A lightweight native desktop client for [Messenger](https://www.messenger.com/) built with [Tauri 2](https://tauri.app/) and Rust.
+A minimal Rust executable hosting the official [Messenger](https://www.messenger.com/)
+website in the operating system WebView. Tao owns the window/event loop; Wry owns
+WebView2 on Windows and WKWebView on macOS. No local frontend, application backend,
+Tauri, bundled browser, native IPC, Node or Bun build requirement.
 
-No Electron. No bloat. Just a thin native shell around the real Messenger web app.
+This migration is **under review, not production qualified**. Windows native
+fixture checks pass; live Messenger account scenarios and native macOS builds/
+device checks remain release gates. See [verification](docs/verification.md).
 
-## Features
+## Build
 
-- Loads `messenger.com` directly in a native WebView2 window
-- External links (e.g. URLs shared in chats) open in your default browser — not inside the app
-- `window.open()` and `target="_blank"` links are intercepted and handled correctly
-- Messenger conversations and scoped Facebook login routes stay inside the app
-- Facebook pages, Instagram, Google and other websites open in the default browser
-- Blob attachments download through WebView2; its download panel can open the saved file
-- Recoverable native errors show a Windows warning and are saved to an error log
-- Optimized release build: LTO, stripped binary, size-optimized
+Install stable Rust (1.92 minimum), Microsoft C++ build tools/Windows SDK,
+and the [Evergreen WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+From the repository root:
 
-## Requirements
-
-- [Rust](https://rustup.rs/)
-- [Bun](https://bun.sh/) (or npm/pnpm)
-- [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) (pre-installed on Windows 11)
-
-## Getting started
-
-```bash
-bun install
-bun run dev       # run in development mode (Rust recompiles on change)
-bun run build     # production installer
+```sh
+cargo run
+cargo build --release --locked
+cargo test --locked
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
 ```
 
-The installer is output to:
+The executable is `target/release/messenger-desktop.exe`. Optional JavaScript
+regression tests use Node 24+: `node --test tests/*.test.mjs`. No npm install is
+needed. See [distribution](docs/distribution.md) for NSIS and unsigned macOS apps.
 
-```
-src-tauri/target/release/bundle/nsis/Messenger_1.0.0_x64-setup.exe
-```
+## Behavior and data
 
-No admin rights required — installs per-user.
+- HTTPS Messenger conversations and scoped Facebook login/messaging routes stay
+  inside the app. Other HTTP(S) links open in the default browser. `mailto:` and
+  `tel:` use their registered applications; arbitrary OS protocols are blocked.
+- Native popup handlers preserve internal/blank popup references and their
+  shared session. At most four auxiliary windows are allowed.
+- Blob attachments stay in their originating WebView. Existing `download`
+  metadata is preserved. Windows uses WebView2's download panel for progress,
+  cancellation, errors and user-selected **Open file**; files are never launched
+  automatically. See [attachment handling](docs/attachment-handling.md).
+- Windows reuses `%LOCALAPPDATA%\com.fabia.messenger-desktop` as the **WebView2
+  user-data root**, retaining its `EBWebView` subtree. No site data is copied,
+  exported or manually edited. Close the old version before starting the new one.
+- New log entries rotate at 256 KiB in `<data root>/logs/errors.log`, retaining
+  one previous log. A historical oversized log may remain as that previous file
+  until the next rotation. Messages contain no conversation
+  content, URLs, credentials or encryption material.
 
-## How it works
+macOS code targets version 14+, Apple Silicon and Intel. Its named persistent
+WKWebView store, AppKit menus, save panel and media permission prompts require
+real Mac validation. macOS download progress/in-flight cancellation and scripted
+popup closure remain incomplete; macOS is not advertised as fully supported.
 
-There is no local frontend. The native window lives in
-[`lib.rs`](src-tauri/src/lib.rs), navigation rules in
-[`navigation.rs`](src-tauri/src/navigation.rs), and the injected link handler in
-[`links.js`](src-tauri/src/links.js).
-
-1. A `WebviewWindowBuilder` opens `https://www.messenger.com/` as an external URL.
-2. New-tab and modified link clicks reach the same native navigation policy as
-   ordinary navigation. Native popup requests also pass through that policy.
-3. HTTPS Messenger pages and specific Facebook messaging/authentication paths
-   stay inside the app. Other HTTP(S) pages open in the default browser.
-   `mailto:` and `tel:` use their system handlers. Other protocols are blocked.
-   These rules do not restrict images, scripts or API requests.
-4. Existing download links retain their filenames. Blob links and
-   `window.open(blob)` become downloads in the original WebView session,
-   keeping the conversation open. Use **Open file** in WebView2's download panel
-   to open the saved PDF or other attachment.
-
-See [attachment handling](docs/attachment-handling.md) for design decisions,
-test commands, the Windows integration checklist and known limitations.
-
-## Tech stack
-
-| Layer | Technology |
-|---|---|
-| Shell | Tauri 2 |
-| Language | Rust |
-| WebView | WebView2 (Windows) |
-| Package manager | Bun |
-| Installer | NSIS (no-admin, currentUser) |
+Architecture and dependency decisions are described in [architecture](docs/architecture.md).
+Measurements and their limits are in [benchmarks](docs/benchmarks.md); the complete
+review report is in [migration report](docs/migration-report.md).
 
 ## License
 
-MIT
+MIT, as declared by the original project.
