@@ -1,135 +1,159 @@
-# Native architecture and source audit
+# Native architecture
 
-## Baseline
+Cargo builds one executable. Tao owns the UI thread, windows and waiting event
+loop; Wry embeds the system browser. Shared URL policy uses `url`, independent
+of platform APIs. `serde_json` escapes validated blob URLs only. Wry/Tao versions
+remain pinned; no frontend, IPC, plugin system, downloader or background service
+is introduced. Linux is outside scope.
 
-Commit `26ff3be5f8fcc9aed0db7ae9bec9f3ae79047d47`, initially clean `main`.
-Migration branch: `refactor/native-wry-tao`. The audit covered all tracked code,
-configuration, both lockfiles, icons, attachment documentation and tests. No
-AGENTS.md, CI workflow or standalone installer source existed. A generated NSIS
-script and old release artifacts were also inspected. The documented workflow
-used Bun/Node and Tauri CLI, although Cargo alone could already compile the Rust
-manifest. It generated a Tauri library in three formats and an exe,
-and used Tauri Bundler for a current-user NSIS installer. It loaded a remote URL;
-there was no frontend to migrate. Baseline tests: 4 Rust and 16 JavaScript passed.
+## Construction and ownership
 
-Before: Node/Tauri CLI → tauri-build/codegen/bundler → Tauri runtime → Wry/Tao →
-WebView2. URL parsing used Tauri's URL re-export, external links used the opener
-plugin's Rust API, and injected JS rerouted modified clicks and replaced
-window.open with a function returning null. Downloads restored WebView2 UI in an
-extra native handler. Errors were unbounded and included arbitrary error text.
+Main view construction is deliberately blank: create the native environment and
+WebView, attach permissions/security/lifecycle/download handlers, register the
+View, then call `load_url(START_URL)`. `navigation::START_URL` is also used for
+bounded recovery. The fixture configures local responses before navigation.
 
-After: Cargo → one Rust executable → Tao event loop/window + Wry WebView → system
-WebView2 or WKWebView. Native adapters cover only missing/unsafe defaults and OS
-integration. No IPC handler or custom protocols are registered. `serde_json` only
-escapes a validated blob URL for JavaScript evaluation.
+`Registry` owns views; callbacks hold weak registry/window-target references.
+Its closing flag rejects new popups during shutdown. Popup admission includes
+views currently being constructed. Wry's existing deferred popup callback checks
+its opener both before and after native construction (which can pump messages).
+Windows shares the opener environment; macOS shares its WKWebView configuration.
+The browser retains its native opener/reference semantics.
 
-## Ownership and events
+Removal takes the View out of the collection, ends the RefCell borrow, then drops
+it. Whole-app shutdown takes the map before destruction. Duplicate native/window
+close notifications are harmless. Wry 0.58.2's WindowCloseRequested handler destroys
+its **child container HWND**; our queued close removes the owning Tao window.
+No upstream deferral mechanism is replaced. WebView drops before its window.
+The event-loop target's strong owner stays outside the runner closure.
 
-`app.rs` owns the event loop, profile lock and view registry. Each `View` drops
-its WebView before its Tao window and WebContext. Popup handlers use weak
-registry and window-target references; the registry owns the views. The target's
-strong owner stays outside the event-handler closure, preventing a cycle through
-Tao's event-loop runner (which owns that closure).
-Windows popups share the opener's WebView2 environment. macOS popups share the
-WKWebView configuration supplied by WebKit. NewWindowResponse::Create preserves
-the browser's opener relationship. Blank popups are permitted in this managed
-context; subsequent navigations use the normal policy. A fifth auxiliary popup
-is denied. Wry's unrestricted NewWindowResponse::Allow is never used.
+The explicit WebView2 environment and WKWebView configuration/store own browser
+state. Upstream Windows does not retain the optional WebContext; WKWebView's
+constructor does not use it. Per-view WebContexts were removed. The Windows
+fixture verifies opener access, downloads and close behavior without them; Mac
+functional lifecycle validation is still required. No COM initialization or
+CoUninitialize calls were added; Tao retains its COM ownership.
 
-Blob fallback, popup close and renderer-failure callbacks send EventLoopProxy
-events. Registry borrows are released before evaluating scripts or navigating;
-callbacks never own the WebView that retains them. The normal event loop uses
-ControlFlow::Wait, with no repeating timers, polling or background service.
-One bounded diagnostic-dialog thread may exist on Windows. The separate native
-probe uses a bounded tick thread exclusively for test orchestration.
+Renderer failures are coalesced until successful navigation. The main view gets
+at most two recovery requests during its lifetime. Failed popups close instead
+of loading the main URL. Browser-process exit and exhausted/failed main recovery
+close the views and show a fatal message outside native callbacks. There is no
+watchdog, process restart, repeating timer or idle polling (`ControlFlow::Wait`).
 
-Renderer exits request at most two reloads per window lifetime. Other WebView2
-process failures report an error and require reopening if unusable. A browser
-process crash is not represented as a successful renderer recovery. macOS uses
-Wry's content-process-termination callback. Recovery is implemented but has not
-been fault-injection tested against real Messenger calls.
+## Navigation and remote code
 
-## Versions and dependency decisions
+The canonical start is `https://www.facebook.com/messages/`. Meta's announced
+April 2026 retirement of messenger.com points users to Facebook messages.
+Account-free checks on 2026-12-01 reached login on both origins, not conversations;
+the Meta help page itself required login/returned a temporary-block response.
+No cross-origin cookie/session/history continuity is assumed. Live login and
+existing encrypted history remain release blockers.
 
-The audit compared baseline Wry 0.55.1/Tao 0.35.2 against stable Wry 0.58.2 and
-Tao 0.38.0 from crates.io. The latter pair is also the pairing used by Wry's own
-examples, and supports supplying a controlled native popup instance with the
-opener environment/configuration. It requires Rust 1.92 and shares
-raw-window-handle 0.6.2 through Tao's rwh_06 feature. No direct handle dependency
-is needed. Versions are pinned for the native callback/source audit.
+HTTPS Messenger hosts (excluding l.messenger.com) and exact Facebook app hosts
+with scoped messages/login/checkpoint/recovery/OAuth paths are internal. Facebook
+home, profiles, watch, prefix lookalikes, credentials and nonstandard ports do not
+become internal. This policy does not filter CDN/subresource requests.
 
-| Direct dependency | Purpose |
-|---|---|
-| wry 0.58.2 | System WebView and document/popup callbacks |
-| tao 0.38.0 | Native windows and event loop |
-| url 2.5.9 (locked) | Standards-based URL parsing without Tauri types |
-| serde_json 1 (retained) | Injection-safe string literal encoding for blob fallback |
-| webview2-com 0.39.1, windows-core 0.62.2 (Windows) | Same COM ABI/version family as Wry; native lifecycle/download handlers and exclusive environment |
-| windows 0.62.2 (Windows) | ShellExecuteW, known folders, app identity, process snapshot, dialogs; reuses Wry's bindings family |
-| embed-resource 3.0.12 (Windows build only) | Icon, manifest and version resource without Tauri build tooling |
-| objc2 0.6.5 + objc2-app-kit/foundation 0.3.2 (macOS) | Native URL opener, menus, dialogs/save panel; same family already used by Wry/Tao |
+Wry's URL-only callbacks do not expose gestures or initiating frames. Windows
+reads NavigationStarting.IsUserInitiated plus the current top-document source,
+and NewWindowRequested.IsUserInitiated plus OriginalSourceFrameInfo before Wry's
+deferral discards metadata. External HTTP(S) dispatch is queued outside callbacks;
+missing/untrusted metadata fails closed. Native frame metadata may be unavailable
+on older API-minimum runtimes, so external popup dispatch can be denied there.
+No custom protocols, command lines or JS-to-Rust bridge are exposed. mailto/tel
+and all other OS schemes are blocked in shared policy and native frame dispatch.
+macOS lacks the corresponding Wry metadata adapter and currently fails closed
+for external navigation; this functional limitation is an explicit release gate.
 
-Removed direct dependencies: tauri, tauri-build, tauri-plugin-opener, windows-sys
-and @tauri-apps/cli. Tauri runtime/codegen/utils/plugin/bundler and Tokio no longer
-occur in the resolved application graph. Wry and Tao are independent libraries
-maintained by the Tauri project; their repository name does not make them the
-Tauri application framework.
+Only the existing blob-anchor integration script is injected. It preserves
+`download`, Unicode names, page cancellation handlers and native window.open.
+Queued blob fallbacks carry a view/document generation and are rejected after
+observed navigation or view closure. They use JSON escaping, no fetch/base64/file
+buffers or retry loop. Browser execution remains asynchronous: navigation after
+submission can still race script execution; browser blob lifetime/origin checks
+remain authoritative. IsUserInitiated is browser activation metadata, not proof of physical input;
+host ExecuteScript can lend activation to subsequent page work. All OS protocols
+stay blocked. Strict physical-gesture guarantees for external HTTP(S) remain an
+API limitation; tests must distinguish host evaluation from untrusted page timers.
 
-Tao disables defaults x11/dbus and enables only rwh_06. Wry disables x11/defaults
-and enables os-webview. Linux packages can still appear in the portable lockfile
-but are not compiled on Windows/macOS. Tracing, devtools release support,
-custom protocols, proxies, serde integrations and mac-proxy are not enabled.
-Target-specific direct dependencies stay in Cargo target tables. No manual
-Windows types enter navigation/download-script/shared app logic.
+## Downloads
 
-## Security and power
+Wry 0.58.2 installs an accepting download callback by default and sets
+Handled=true. Our Windows handler restores Handled=false, preserving native
+progress, cancel/resume and user-selected Open file. WebView2 owns transfers.
+The API documents overwrite behavior if ResultFilePath exists, so removing all
+name management would lose file-preservation guarantees.
 
-Navigation allows HTTPS Messenger hosts (excluding l.messenger.com) and exact
-Facebook app hosts with scoped authentication/messaging paths. Credential-bearing
-URLs, nonstandard ports, domain lookalikes and encoded path aliases never become
-internal. Blobs must have an allowed HTTPS application origin. External dispatch
-revalidates Destination::External and uses ShellExecuteW/NSWorkspace, with no
-interpolated command line. Windows also cancels native external-protocol launches
-from frames; only the main policy can explicitly dispatch mailto/tel. WebKit's
-native navigation delegate requires real-device validation of frame cases.
+One UI-thread registry serves main and popup downloads. RAII reservations cover
+all setup-error paths. Parent directories are resolved; ordinary disk/UNC paths
+are passed to Chromium (verbatim canonical prefixes produced FILE_FAILED in the
+local fixture). Win32 ordinal case-insensitive comparison covers active Unicode
+names. Trailing-dot/space aliases, device names and alternate streams are
+rejected. Existing files cause numbered names retaining the original extension.
+Completed and non-resumable interrupted operations release reservations;
+resumable interruptions retain them until terminal state/operation destruction.
+Callbacks capture no strong reference to their own COM download operation.
 
-Wry 0.58.2's default browser arguments disable msSmartScreenProtection. The
-Windows adapter supplies an empty argument list and creates the environment with
-empty arguments, keeping browser protections, cache, GPU, sandbox and TLS
-defaults. WebView2 WebMessage transport is disabled and no host objects are added.
-Empty arguments also omit Wry's unconditional no-user-gesture autoplay override;
-Windows media follows the browser's normal autoplay policy. Incoming-call audio
-immediately after a cold launch needs explicit account testing before release.
-Release devtools are disabled. Wry's macOS default media callback grants capture;
-the shared explicit PermissionResponse::Default forces the native user prompt.
-Clipboard reads use browser permission defaults; normal clipboard shortcuts stay
-native, with the required Edit menu on macOS.
+This is not a filesystem-atomic reservation. Other applications, filesystem
+aliases not resolved by parent canonicalization, or a destination changed through
+native UI can race the check. No file is deleted to reserve a name. Visual
+cancel/resume/Open-file and real Messenger attachment tests are still required.
 
-WebView2 MemoryUsageTargetLevel is available via Wry/ICoreWebView2_19 and can lower
-memory while scripts/network continue. It remains at the runtime default here:
-message delivery and voice/video calls during minimization have not been tested.
-No TrySuspend, background JS timer, WebLock trick, GPU flag or cache disabling is
-used. The release profile stays s/full-LTO/one-codegen-unit/abort/strip until
-measurements, including runtime behavior, justify a different choice.
+On macOS Wry synchronously borrows its FnMut download callback while waiting for
+a bool/path. NSSavePanel.runModal nests the event loop and can reenter that borrow.
+An asynchronous sheet cannot complete this synchronous public API. Fixing this
+properly needs upstream asynchronous destination support or a separately validated
+native adapter. The current save-panel path is provisional and remains a macOS
+release blocker; no full WKDownloadDelegate/WKUIDelegate is introduced. Existing
+files are rejected, never removed. Full progress/resume/cancel and scripted popup
+closure also remain incomplete on macOS.
 
-Windows x86_64 MSVC additionally selects crt-static in .cargo/config.toml. A PE
-import audit found VCRUNTIME140.dll/VCRUNTIME140_1.dll in the initial native build;
-those are not guaranteed on a clean Windows installation. The final executable
-links the CRT statically and imports only OS DLLs, avoiding an extra machine-wide
-redistributable installer. This increases EXE size; deployment correctness takes
-priority. CI checks the import table. Rebuild with maintained Rust/MSVC tools when
-runtime security updates are released. Other target triples do not use this flag.
+## Profile, dependencies and distribution
 
-## Source references
+Windows requests the original LocalAppData/APP_ID root, holds native-instance.lock
+and requests ExclusiveUserDataFolderAccess=true. Environment7.UserDataFolder is
+resolved and compared with that locked root **before controller creation**.
+Environment/policy overrides selecting another directory cause controlled failure;
+no user policy is changed. Aligned absolute test overrides are supported. The
+selected environment version is checked as well as loader availability (114+).
+No process-name enumeration is needed for startup; no foreign process is killed.
+Browser-managed schema upgrades are possible; rollback/session portability is not
+promised. Diagnostics/lock do not inspect site records.
 
-These are the versioned upstream sources actually inspected, alongside the
-downloaded crates in the Cargo registry:
+macOS uses a named persistent WKWebsiteDataStore (`MessengerDesktop`, macOS 14+).
+Its OS-managed store is separate from the diagnostics/lock directory. The Windows
+override is rejected there: it cannot isolate WebKit data. Use a disposable macOS
+user account. Old experimental default WK stores are not migrated.
 
-- [Wry defaults and builder API](https://github.com/tauri-apps/wry/blob/wry-v0.58.2/src/lib.rs)
-- [Wry WebView2 environment, download and popup implementation](https://github.com/tauri-apps/wry/blob/wry-v0.58.2/src/webview2/mod.rs)
-- [Wry WKWebView download implementation](https://github.com/tauri-apps/wry/blob/wry-v0.58.2/src/wkwebview/download.rs)
-- [Wry WKWebView permissions and popup delegate](https://github.com/tauri-apps/wry/blob/wry-v0.58.2/src/wkwebview/class/wry_web_view_ui_delegate.rs)
-- [Tao 0.38.0 source](https://docs.rs/crate/tao/0.38.0/source/)
-- [Tauri's original Windows data-directory selection](https://github.com/tauri-apps/tauri/blob/tauri-v2.11.1/crates/tauri/src/manager/webview.rs)
-- [WebView2 memory target API](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_19)
-- [Rust CRT linkage](https://doc.rust-lang.org/reference/linkage.html#static-and-dynamic-c-runtimes)
+Windows uses `webview2-com`/`windows`; `windows::core` replaces the direct
+windows-core dependency (the transitive crate remains). The direct ToolHelp
+feature and legacy process enumeration were removed. objc2/AppKit/Foundation
+remain for their actual classes, menus, save panel and native opener. Targeted
+`cargo tree -e features` checks retain the required AppKit superclasses. No
+browser optimization flags changed: empty additional arguments remove Wry's
+SmartScreen-disable/autoplay overrides; GPU/cache/sandbox/isolation remain enabled.
+MemoryUsageTargetLevel is reserved for a later controlled account experiment.
+
+Windows CRT linkage remains explicitly static. Package scripts verify the signed
+Evergreen bootstrapper. NSIS stages unique files on the destination volume, retains
+the previous EXE/uninstaller through critical writes, checks errors and attempts
+rollback; it never recursively deletes the install directory or touches profiles.
+It is not a power-loss-atomic transaction, and shortcuts/registry can need repair
+by rerunning setup after failure. The known legacy binary is removed only after
+commit. Cargo is the version authority: build.rs checks Windows/plist metadata,
+and packaging passes Cargo's version to NSIS. CI retains Windows x64, macOS ARM64
+and Intel, pins Actions to SHA and sets bounded integration/job timeouts. No
+automatic release/update, signing secrets or checked-in executables are added.
+
+## Focused references
+
+- [Meta help](https://www.facebook.com/help/messenger-app/804132271957789),
+  [retirement announcement coverage](https://techcrunch.com/2026/02/19/meta-is-shutting-down-messengers-standalone-website/)
+- [Wry 0.58.2 APIs/defaults](https://github.com/tauri-apps/wry/blob/wry-v0.58.2/src/lib.rs),
+  [Windows implementation](https://github.com/tauri-apps/wry/blob/wry-v0.58.2/src/webview2/mod.rs),
+  [WK download callback](https://github.com/tauri-apps/wry/blob/wry-v0.58.2/src/wkwebview/download.rs)
+- [DownloadStarting/path overwrite contract](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2downloadstartingeventargs),
+  [exclusive profile access](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2environmentoptions2),
+  [actual data directory](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2environment7)
+- [New-window gesture/frame contract](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2newwindowrequestedeventargs),
+  [Rust CRT linkage](https://doc.rust-lang.org/reference/linkage.html#static-and-dynamic-c-runtimes)

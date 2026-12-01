@@ -17,12 +17,20 @@ ${UnStrCase}
   !error "Pass /DWEBVIEW_BOOTSTRAPPER=verified-Microsoft-bootstrapper"
 !endif
 !ifndef OUTPUT
-  !define OUTPUT "Messenger_1.0.0_x64-setup.exe"
+  !define OUTPUT "Messenger_${APP_VERSION}_x64-setup.exe"
+!endif
+!ifndef APP_VERSION
+  !error "Pass /DAPP_VERSION from Cargo metadata"
 !endif
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Messenger"
 !define WVKEY "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 ; ICoreWebView2_18 was released with SDK 1.0.1823.32 / Runtime 114.
 !define MIN_WEBVIEW "114.0.0.0"
+Var NewExe
+Var BackupExe
+Var NewUninstaller
+Var BackupUninstaller
+Var InstalledUninstaller
 Name "Messenger"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Messenger"
@@ -137,20 +145,62 @@ Section "Messenger"
     ${EndIf}
   ${EndIf}
   SetRegView 64
-  SetOutPath "$INSTDIR"
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
   ClearErrors
   File /oname=messenger-desktop.exe "${APP_EXE}"
+  WriteUninstaller "$PLUGINSDIR\uninstall.exe"
   ${If} ${Errors}
-    MessageBox MB_ICONSTOP "Could not install Messenger. Close the application and retry."
-    Abort
+    Abort "Could not extract the new application. The installed version was preserved."
   ${EndIf}
-  ; Only remove the known previous executable after the new copy succeeded.
-  Delete "$INSTDIR\messenger-desktop-tauri.exe"
-  WriteUninstaller "$INSTDIR\uninstall.exe"
+  ClearErrors
+  SetOutPath "$INSTDIR"
+  ${If} ${Errors}
+    Abort "Could not create the installation directory. The installed version was preserved."
+  ${EndIf}
+  ; Stage on the destination volume. Unique temporary names never overwrite
+  ; unknown user files; the previous EXE is retained until all critical writes.
+  ClearErrors
+  GetTempFileName $NewExe "$INSTDIR"
+  GetTempFileName $NewUninstaller "$INSTDIR"
+  CopyFiles /SILENT "$PLUGINSDIR\messenger-desktop.exe" "$NewExe"
+  CopyFiles /SILENT "$PLUGINSDIR\uninstall.exe" "$NewUninstaller"
+  ${If} ${Errors}
+    Goto stage_failed
+  ${EndIf}
+  StrCpy $BackupExe ""
+  StrCpy $BackupUninstaller ""
+  StrCpy $InstalledUninstaller 0
+  ${If} ${FileExists} "$INSTDIR\messenger-desktop.exe"
+    GetTempFileName $BackupExe "$INSTDIR"
+    Delete "$BackupExe"
+    Rename "$INSTDIR\messenger-desktop.exe" "$BackupExe"
+    ${If} ${Errors}
+      Goto stage_failed
+    ${EndIf}
+  ${EndIf}
+  Rename "$NewExe" "$INSTDIR\messenger-desktop.exe"
+  ${If} ${Errors}
+    Goto rollback
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\uninstall.exe"
+    GetTempFileName $1 "$INSTDIR"
+    Delete "$1"
+    Rename "$INSTDIR\uninstall.exe" "$1"
+    ${If} ${Errors}
+      Goto rollback
+    ${EndIf}
+    StrCpy $BackupUninstaller $1
+  ${EndIf}
+  Rename "$NewUninstaller" "$INSTDIR\uninstall.exe"
+  ${If} ${Errors}
+    Goto rollback
+  ${EndIf}
+  StrCpy $InstalledUninstaller 1
   CreateShortcut "$SMPROGRAMS\Messenger.lnk" "$INSTDIR\messenger-desktop.exe"
   CreateShortcut "$DESKTOP\Messenger.lnk" "$INSTDIR\messenger-desktop.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "Messenger"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${KEY}" "Publisher" "fabia"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" '$\"$INSTDIR\messenger-desktop.exe$\"'
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
@@ -159,8 +209,56 @@ Section "Messenger"
   WriteRegStr HKCU "${KEY}" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  ${If} ${Errors}
+    Goto rollback
+  ${EndIf}
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${KEY}" "EstimatedSize" $0
+  ${If} ${Errors}
+    Goto rollback
+  ${EndIf}
+  ; Commit: only now can the previous known executable be removed.
+  Delete "$NewUninstaller"
+  ${If} $BackupExe != ""
+    Delete "$BackupExe"
+  ${EndIf}
+  ${If} $BackupUninstaller != ""
+    Delete "$BackupUninstaller"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\messenger-desktop-tauri.exe"
+    ClearErrors
+    Delete "$INSTDIR\messenger-desktop-tauri.exe"
+    ${If} ${Errors}
+      MessageBox MB_ICONEXCLAMATION "Messenger was installed, but the old program file could not be removed. Close it and retry installation. User data was preserved."
+    ${EndIf}
+  ${EndIf}
+  Goto done
+rollback:
+  ClearErrors
+  ${If} $InstalledUninstaller == 1
+    Delete "$INSTDIR\uninstall.exe"
+  ${EndIf}
+  ${If} $BackupUninstaller != ""
+    Rename "$BackupUninstaller" "$INSTDIR\uninstall.exe"
+    ${If} ${Errors}
+      MessageBox MB_ICONSTOP "Could not restore the previous uninstaller, preserved at $BackupUninstaller. Rerun setup to repair uninstall metadata."
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  Delete "$INSTDIR\messenger-desktop.exe"
+  ${If} $BackupExe != ""
+    Rename "$BackupExe" "$INSTDIR\messenger-desktop.exe"
+    ${If} ${Errors}
+      MessageBox MB_ICONSTOP "Installation failed and automatic restore failed. Your previous executable is preserved at $BackupExe. Close Messenger and restore that file before retrying."
+      Abort
+    ${EndIf}
+  ${EndIf}
+stage_failed:
+  Delete "$NewExe"
+  Delete "$NewUninstaller"
+  MessageBox MB_ICONSTOP "Installation failed. The previous application was preserved. Check free space and permissions, close Messenger, and retry. Shortcuts or uninstall metadata may need repair by rerunning setup."
+  Abort
+done:
 SectionEnd
 
 Section "Uninstall"

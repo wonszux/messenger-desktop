@@ -1,5 +1,7 @@
 use url::Url;
 
+pub(crate) const START_URL: &str = "https://www.facebook.com/messages/";
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Destination {
     Internal,
@@ -51,7 +53,9 @@ pub(crate) fn destination(url: &Url) -> Destination {
                 _ => Destination::Blocked,
             };
         }
-        "mailto" | "tel" => return Destination::External,
+        // Wry does not expose a verified gesture/initiating frame. Never turn
+        // script navigation into an OS protocol side effect.
+        "mailto" | "tel" => return Destination::Blocked,
         "http" | "https" => {}
         // Do not dispatch arbitrary protocols to Windows from a remote page.
         _ => return Destination::Blocked,
@@ -128,8 +132,6 @@ mod tests {
             "https://evilmessenger.com/",
             "https://facebook.com.example.com/login",
             "http://www.messenger.com/",
-            "mailto:person@example.com",
-            "tel:+48123456789",
         ] {
             assert_eq!(
                 destination(&Url::parse(url).unwrap()),
@@ -151,6 +153,8 @@ mod tests {
             "javascript:alert(1)",
             "ms-settings:privacy",
             "about:blank",
+            "mailto:person@example.com",
+            "tel:+48123456789",
         ] {
             assert_eq!(
                 destination(&Url::parse(url).unwrap()),

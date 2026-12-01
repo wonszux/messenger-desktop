@@ -26,6 +26,10 @@ pub(crate) fn prepare() -> Result<(), &'static str> {
     Ok(())
 }
 
+pub(crate) fn runtime_supported() -> bool {
+    wry::webview_version().is_ok()
+}
+
 pub(crate) fn data_root() -> io::Result<PathBuf> {
     std::env::var_os("HOME")
         .map(|home| {
@@ -54,13 +58,15 @@ pub(crate) fn configure<'a>(
     popup: Option<wry::NewWindowFeatures>,
     proxy: EventLoopProxy<UserEvent>,
     id: WindowId,
-    _root: &std::path::Path,
+    recovery: std::rc::Rc<crate::webview::Recovery>,
 ) -> Result<WebViewBuilder<'a>, &'static str> {
     let builder = builder
         // Requires macOS 14 (the deployment target in the app bundle and CI).
         .with_data_store_identifier(*b"MessengerDesktop")
         .with_on_web_content_process_terminate_handler(move || {
-            let _ = proxy.send_event(UserEvent::RendererFailed(id));
+            if recovery.failed() {
+                let _ = proxy.send_event(UserEvent::RendererFailed(id));
+            }
         })
         .with_download_started_handler(|_, destination| {
             let Some(mtm) = MainThreadMarker::new() else {

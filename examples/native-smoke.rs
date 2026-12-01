@@ -26,25 +26,29 @@ mod window;
 
 #[cfg(windows)]
 mod app {
-    use std::{cell::RefCell, collections::HashMap, rc::Rc};
+    use std::rc::Rc;
     use tao::window::WindowId;
     #[derive(Clone, Debug)]
     pub enum UserEvent {
-        Blob(WindowId, String),
+        Blob(WindowId, u64, String),
         RendererFailed(WindowId),
+        BrowserFailed,
+        External(url::Url),
         Close(WindowId),
         Result(String),
         Tick,
     }
-    pub type Views = Rc<RefCell<HashMap<WindowId, Rc<crate::webview::View>>>>;
+    pub type Views = Rc<crate::webview::Registry>;
 }
 
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().any(|arg| arg == "--profile-check") {
+        return profile_check();
+    }
     use app::{UserEvent, Views};
     use std::{
-        cell::{Cell, RefCell},
-        collections::HashMap,
+        cell::Cell,
         rc::Rc,
         time::{Duration, Instant},
     };
@@ -58,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         COREWEBVIEW2_PERMISSION_STATE_ALLOW, ICoreWebView2_3, ICoreWebView2_13,
     };
     use webview2_com::{DownloadStartingEventHandler, PermissionRequestedEventHandler, take_pwstr};
-    use windows_core::{HSTRING, Interface};
+    use windows::core::{HSTRING, Interface};
     use wry::WebViewExtWindows;
 
     let root = std::env::var_os("MESSENGER_DATA_DIR")
@@ -84,17 +88,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir(&fixture_dir)?;
     std::fs::write(
         fixture_dir.join("native-probe.html"),
-        "<!doctype html><meta charset=utf-8><title>Native integration probe</title><body>Local probe, no account</body>",
+        r#"<!doctype html><meta charset=utf-8><title>Native integration probe</title><body>Local probe, no account</body><script>addEventListener("load", () => setTimeout(() => { window.open("https://example.invalid/unverified"); location.href="mailto:fixture@example.invalid"; }, 0));</script>"#,
     )?;
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let window_target = Rc::new((*event_loop).clone());
     let proxy = event_loop.create_proxy();
-    let views: Views = Rc::new(RefCell::new(HashMap::new()));
-    let view = webview::create(&window_target, &views, proxy.clone(), &root, None)?;
+    let views: Views = Rc::default();
+    let view = Rc::new(webview::create(
+        &window_target,
+        &views,
+        proxy.clone(),
+        &root,
+        None,
+    )?);
     println!("Native WebView constructed");
     let main_id = view.window.id();
     let download_ui = Rc::new(Cell::new(true));
     let ui_result = download_ui.clone();
+    let cancellations = Rc::new(Cell::new(0));
+    let cancellation_result = cancellations.clone();
     // SAFETY: UI thread; profile belongs only to this new isolated probe directory.
     unsafe {
         view.webview.webview().add_PermissionRequested(
@@ -104,7 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     args.PermissionKind(&mut kind)?;
                     println!("Fixture permission kind: {}", kind.0);
                     if kind == COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS {
-                        let mut uri = windows_core::PWSTR::null();
+                        let mut uri = windows::core::PWSTR::null();
                         args.Uri(&mut uri)?;
                         if url::Url::parse(&take_pwstr(uri)).is_ok_and(|u| {
                             u.origin().ascii_serialization() == "https://www.messenger.com"
@@ -125,10 +137,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .add_DownloadStarting(
                 &DownloadStartingEventHandler::create(Box::new(move |_, args| {
                     if let Some(args) = args {
-                        let mut handled = windows_core::BOOL::default();
+                        let mut handled = windows::core::BOOL::default();
                         args.Handled(&mut handled)?;
                         println!("Fixture download start; handled={}", handled.as_bool());
                         ui_result.set(ui_result.get() && !handled.as_bool());
+                        args.DownloadOperation()?.add_StateChanged(
+                            &webview2_com::StateChangedEventHandler::create(Box::new(
+                                |operation, _| {
+                                    if let Some(operation) = operation {
+                                        let mut state = Default::default();
+                                        let mut reason = Default::default();
+                                        operation.State(&mut state)?;
+                                        operation.InterruptReason(&mut reason)?;
+                                        println!(
+                                            "Fixture download state={} interrupt={}",
+                                            state.0, reason.0
+                                        );
+                                    }
+                                    Ok(())
+                                },
+                            )),
+                            &mut 0,
+                        )?;
+                        let mut path = windows::core::PWSTR::null();
+                        args.ResultFilePath(&mut path)?;
+                        if std::path::Path::new(&take_pwstr(path))
+                            .file_name()
+                            .is_some_and(|name| name == "cancel-probe.txt")
+                        {
+                            args.DownloadOperation()?.Cancel()?;
+                            cancellation_result.set(cancellation_result.get() + 1);
+                        }
                     }
                     Ok(())
                 })),
@@ -150,14 +189,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
             )?;
     }
+    // Serve canonical recovery navigations locally too. The wildcard answers
+    // every request on this host, including favicons, without network fallback.
+    let recovery_html = std::fs::read(fixture_dir.join("native-probe.html"))?;
+    // SAFETY: UI thread; response streams copy fixture bytes; callback owns no view.
+    unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        let core = view.webview.webview();
+        core.AddWebResourceRequestedFilter(
+            &HSTRING::from("https://www.facebook.com/*"),
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+        )?;
+        core.add_WebResourceRequested(
+            &webview2_com::WebResourceRequestedEventHandler::create(Box::new(
+                move |sender, args| {
+                    if let (Some(sender), Some(args)) = (sender, args) {
+                        let mut uri = windows::core::PWSTR::null();
+                        args.Request()?.Uri(&mut uri)?;
+                        let is_document = take_pwstr(uri) == navigation::START_URL;
+                        let body = if is_document {
+                            recovery_html.as_slice()
+                        } else {
+                            b""
+                        };
+                        let stream = windows::Win32::UI::Shell::SHCreateMemStream(Some(body))
+                            .ok_or_else(windows::core::Error::from_thread)?;
+                        let environment = sender.cast::<ICoreWebView2_2>()?.Environment()?;
+                        let response = environment.CreateWebResourceResponse(
+                            &stream,
+                            if is_document { 200 } else { 204 },
+                            windows::core::w!("OK"),
+                            windows::core::w!("Content-Type: text/html; charset=utf-8\r\n"),
+                        )?;
+                        args.SetResponse(&response)?;
+                    }
+                    Ok(())
+                },
+            )),
+            &mut 0,
+        )?;
+    }
+    views.borrow_mut().insert(main_id, view.clone());
     view.webview
         .load_url("https://www.messenger.com/native-probe.html")?;
     println!("Local fixture navigation requested");
-    views.borrow_mut().insert(main_id, Rc::new(view));
+    drop(view);
     let start = Instant::now();
     let tick_proxy = proxy.clone();
     std::thread::spawn(move || {
-        for _ in 0..31 {
+        for _ in 0..46 {
             std::thread::sleep(Duration::from_secs(2));
             if tick_proxy.send_event(UserEvent::Tick).is_err() {
                 break;
@@ -166,26 +246,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let mut stage = 0;
     let mut pending = false;
+    let mut expect_renderer_failure = false;
+    let mut expect_browser_failure = false;
+    let mut renderer_failures = 0;
 
     event_loop.run(move |event, _, flow| {
         let _keep_lock = &paths;
-        *flow = ControlFlow::Wait;
+        *flow = if views.closing.get() { ControlFlow::Exit } else { ControlFlow::Wait };
         match event {
-            Event::UserEvent(UserEvent::Close(id)) => { views.borrow_mut().remove(&id); }
-            Event::UserEvent(UserEvent::Blob(id, url)) => {
-                let view = views.borrow().get(&id).cloned();
-                if let Some(view) = view { downloads::start_blob(&view.webview, &url); }
+            Event::UserEvent(UserEvent::Close(id)) => { views.close(id); }
+            Event::UserEvent(UserEvent::Blob(id, document, url)) => { views.blob(id, document, &url); }
+            Event::UserEvent(UserEvent::RendererFailed(id)) => {
+                assert!(expect_renderer_failure && id == main_id, "unexpected renderer failure");
+                expect_renderer_failure = false;
+                renderer_failures += 1;
+                views.recover(id, main_id).unwrap();
+                println!("PASS actual renderer failure dispatched and recovery requested");
             }
-            Event::UserEvent(UserEvent::RendererFailed(_)) => panic!("Probe renderer failed"),
+            Event::UserEvent(UserEvent::BrowserFailed) => {
+                assert!(expect_browser_failure, "unexpected browser failure");
+                views.shutdown();
+                views.shutdown();
+                assert!(views.borrow().is_empty());
+                println!("PASS actual browser failure dispatched; shutdown completed");
+                *flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(UserEvent::External(url)) => panic!("Unverified external navigation escaped fixture: {}", if url.host_str() == Some("example.invalid") { "timer popup" } else { "unexpected destination" }),
             Event::UserEvent(UserEvent::Result(result)) => {
                 pending = false;
                 if result == "true" {
                     stage += 1;
                     println!("PASS native stage {stage}");
-                } else if stage != 0 { panic!("Native probe assertion failed at stage {stage}"); }
+                } else if !matches!(stage, 0 | 13 | 15) { panic!("Native probe assertion failed at stage {stage}"); }
             }
             Event::UserEvent(UserEvent::Tick) => {
-                if start.elapsed() > Duration::from_secs(60) { panic!("Native probe timed out at stage {stage}"); }
+                if start.elapsed() > Duration::from_secs(90) { panic!("Native probe timed out at stage {stage}"); }
                 if pending { return; }
                 let view = views.borrow().get(&main_id).cloned().expect("main probe view");
                 let script = match stage {
@@ -219,24 +314,123 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         view.window.set_minimized(true);
                         "location.href === __probe.href"
                     }
-                    7 => { view.window.set_minimized(false); "__probe.popup.close(); true" }
+                    7 => {
+                        view.window.set_minimized(false);
+                        "for (const d of [document, __probe.popup.document]) { const a=d.createElement('a'); a.href=__blob; a.download='concurrent-ąę.txt'; d.body.append(a); a.click(); a.remove(); } true"
+                    }
                     8 => {
+                        if !["concurrent-ąę.txt", "concurrent-ąę (1).txt"].iter().all(|name| std::fs::read_to_string(download_dir.join(name)).ok().as_deref() == Some("native attachment probe")) { return; }
+                        "__probe.popup.close(); __probe.popup.close(); true"
+                    }
+                    9 => {
                         if views.borrow().len() > 1 { return; }
                         assert_eq!(views.borrow().len(), 1, "script-closed popup released");
                         assert!(download_ui.get(), "native download UI remains enabled after Wry's handler");
-                        println!("PASS: named/duplicate/blob downloads, opener reference, popup close, minimize/restore requests and unchanged document URL");
-                        views.borrow_mut().clear();
-                        *flow = ControlFlow::Exit;
+                        "window.__windows = Array.from({length:5}, () => window.open('about:blank')); true"
+                    }
+                    10 => {
+                        if views.borrow().len() < 5 { return; }
+                        assert_eq!(views.borrow().len(), 5, "four popup limit");
+                        let popup_id = *views.borrow().keys().find(|id| **id != main_id).unwrap();
+                        views.recover(popup_id, main_id).unwrap();
+                        views.close(popup_id);
+                        views.recover(popup_id, main_id).unwrap();
+                        assert_eq!(views.borrow().len(), 4, "failed popup closed idempotently; main retained");
+                        "__windows.forEach(w => { if(w && !w.closed) { w.close(); w.close(); } }); location.href === __probe.href"
+                    }
+                    11 => {
+                        if views.borrow().len() > 1 { return; }
+                        assert!(!views.blob(main_id, view.document.get().wrapping_sub(1), "blob:https://www.messenger.com/stale"));
+                        "var b=URL.createObjectURL(new Blob(['cancel fixture'], {type:'text/plain'})); var a=document.createElement('a'); a.href=b; a.download='cancel-probe.txt'; document.body.append(a); a.click(); a.remove(); true"
+                    }
+                    12 => {
+                        assert_eq!(views.borrow().len(), 1);
+                        assert_eq!(cancellations.get(), 1, "native download cancellation requested");
+                        assert!(views.downloads.borrow().is_empty(), "terminal/cancelled downloads released reservations");
+                        expect_renderer_failure = true;
+                        // SAFETY: UI thread; destructive DevTools fault injection
+                        // targets only this probe's dedicated, account-free profile.
+                        unsafe { view.webview.webview().CallDevToolsProtocolMethod(
+                            windows::core::w!("Page.crash"), windows::core::w!("{}"),
+                            &webview2_com::CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
+                        ).expect("renderer fault injection"); }
+                        stage += 1;
                         return;
                     }
+                    13 => "document.readyState === 'complete' && document.title === 'Native integration probe' && location.pathname === '/messages/'",
+                    14 => { views.recover(main_id, main_id).unwrap(); stage += 1; return; }
+                    15 => "document.readyState === 'complete' && document.title === 'Native integration probe' && location.pathname === '/messages/'",
+                    16 => {
+                        assert_eq!(renderer_failures, 1, "one renderer failure consumes one recovery");
+                        assert!(views.recover(main_id, main_id).is_err(), "third recovery is refused");
+                        println!("PASS: downloads from two windows, UI flag, popup limit/idempotent close, stale blob rejection and bounded recovery");
+                        expect_browser_failure = true;
+                        // SAFETY: same isolated test environment; never a system
+                        // browser, shared user profile or application watchdog.
+                        unsafe { view.webview.webview().CallDevToolsProtocolMethod(
+                            windows::core::w!("Browser.crash"), windows::core::w!("{}"),
+                            &webview2_com::CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
+                        ).expect("browser fault injection"); }
+                        stage += 1;
+                        return;
+                    }
+                    17 => return,
                     _ => unreachable!(),
                 };
                 let response_proxy = proxy.clone();
                 pending = true;
                 view.webview.evaluate_script_with_callback(script, move |result| { let _ = response_proxy.send_event(UserEvent::Result(result)); }).expect("probe evaluation");
             }
-            Event::LoopDestroyed => { views.borrow_mut().clear(); }
+            Event::LoopDestroyed => { views.shutdown(); }
             _ => {}
+        }
+    });
+}
+
+/// Blank production WebView owner for the isolated old/new concurrency matrix.
+/// No navigation, fixture mapping, account or browser data inspection.
+#[cfg(windows)]
+fn profile_check() -> Result<(), Box<dyn std::error::Error>> {
+    use std::rc::Rc;
+    use tao::{
+        event::{Event, WindowEvent},
+        event_loop::{ControlFlow, EventLoopBuilder},
+    };
+    if std::env::var_os("MESSENGER_DATA_DIR").is_none() {
+        return Err("Profile check requires an explicit isolated MESSENGER_DATA_DIR".into());
+    }
+    platform::prepare()?;
+    let paths = paths::Paths::acquire()?;
+    if !platform::runtime_supported() {
+        return Err("WebView2 114+ is required".into());
+    }
+    let event_loop = EventLoopBuilder::<app::UserEvent>::with_user_event().build();
+    let target = Rc::new((*event_loop).clone());
+    let views: app::Views = Rc::default();
+    let view = webview::create(
+        &target,
+        &views,
+        event_loop.create_proxy(),
+        &paths.root,
+        None,
+    )?;
+    views.borrow_mut().insert(view.window.id(), Rc::new(view));
+    println!("PROFILE_READY");
+    event_loop.run(move |event, _, flow| {
+        let _keep_lock = &paths;
+        *flow = ControlFlow::Wait;
+        if matches!(
+            event,
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested | WindowEvent::Destroyed,
+                ..
+            }
+        ) {
+            views.shutdown();
+            *flow = ControlFlow::Exit;
+        }
+        if matches!(event, Event::LoopDestroyed) {
+            views.shutdown();
         }
     });
 }

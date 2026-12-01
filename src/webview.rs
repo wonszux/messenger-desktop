@@ -4,19 +4,127 @@ use crate::{
     navigation::{Destination, destination},
     platform, window,
 };
-use std::{cell::Cell, path::Path, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    path::Path,
+    rc::Rc,
+};
 use tao::{
     event_loop::{EventLoopProxy, EventLoopWindowTarget},
     window::Window,
 };
-use wry::{NewWindowFeatures, NewWindowResponse, WebContext, WebView, WebViewBuilder};
+use wry::{NewWindowFeatures, NewWindowResponse, WebView, WebViewBuilder};
+
+#[derive(Default)]
+pub(crate) struct Registry {
+    views: RefCell<HashMap<tao::window::WindowId, Rc<View>>>,
+    pub closing: Cell<bool>,
+    creating: Cell<usize>,
+    #[cfg(windows)]
+    pub downloads: crate::downloads::ActiveDownloads,
+}
+
+impl Registry {
+    pub fn borrow(&self) -> std::cell::Ref<'_, HashMap<tao::window::WindowId, Rc<View>>> {
+        self.views.borrow()
+    }
+    pub fn borrow_mut(&self) -> std::cell::RefMut<'_, HashMap<tao::window::WindowId, Rc<View>>> {
+        self.views.borrow_mut()
+    }
+    pub fn close(&self, id: tao::window::WindowId) {
+        let removed = self.views.borrow_mut().remove(&id);
+        drop(removed);
+    }
+    pub fn shutdown(&self) {
+        self.closing.set(true);
+        let removed = std::mem::take(&mut *self.views.borrow_mut());
+        drop(removed);
+    }
+    pub fn blob(&self, id: tao::window::WindowId, document: u64, url: &str) -> bool {
+        let view = self.views.borrow().get(&id).cloned();
+        let Some(view) = view.filter(|view| view.document.get() == document && !self.closing.get())
+        else {
+            return false;
+        };
+        crate::downloads::start_blob(&view.webview, url);
+        true
+    }
+    pub fn recover(
+        &self,
+        id: tao::window::WindowId,
+        main_id: tao::window::WindowId,
+    ) -> Result<(), &'static str> {
+        if self.closing.get() {
+            return Ok(());
+        }
+        let view = self.views.borrow().get(&id).cloned();
+        let Some(view) = view else {
+            return Ok(());
+        };
+        if id != main_id {
+            self.close(id);
+            return Ok(());
+        }
+        if !view.recovery.retry() {
+            return Err("Messenger has repeatedly failed. Close and reopen the application.");
+        }
+        errors::record("Web content process failed; requesting a bounded reload.");
+        view.webview
+            .load_url(crate::navigation::START_URL)
+            .map_err(|_| "Could not recover Messenger. Close and reopen the application.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn duplicate_failure_events_are_coalesced_until_navigation_completes() {
+        let recovery = Recovery::default();
+        assert!(recovery.failed());
+        for _ in 0..10 {
+            assert!(!recovery.failed());
+        }
+        assert!(recovery.retry());
+        recovery.completed();
+        assert!(recovery.failed());
+        assert!(!recovery.failed());
+        assert!(recovery.retry());
+        recovery.completed();
+        assert!(recovery.failed());
+        assert!(!recovery.retry());
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Recovery {
+    attempts: Cell<u8>,
+    pending: Cell<bool>,
+}
+
+impl Recovery {
+    pub fn failed(&self) -> bool {
+        !self.pending.replace(true)
+    }
+    pub fn completed(&self) {
+        self.pending.set(false);
+    }
+    pub fn retry(&self) -> bool {
+        if self.attempts.get() >= 2 {
+            return false;
+        }
+        self.attempts.set(self.attempts.get() + 1);
+        true
+    }
+}
 
 pub(crate) struct View {
-    // Rust drops fields in declaration order: WebView, window, then context.
+    // Rust drops fields in declaration order: WebView, then window.
     pub webview: WebView,
     pub window: Window,
-    pub recoveries: Cell<u8>,
-    _context: WebContext,
+    pub recovery: Rc<Recovery>,
+    pub document: Rc<Cell<u64>>,
 }
 
 pub(crate) fn create(
@@ -29,34 +137,46 @@ pub(crate) fn create(
     let is_popup = popup.is_some();
     let window = window::create(target, is_popup)?;
     let id = window.id();
-    let mut context = WebContext::new(Some(root.to_owned()));
+    let document = Rc::new(Cell::new(0_u64));
+    #[cfg(target_os = "macos")]
+    let popup_document = document.clone();
+    let nav_document = document.clone();
+    let view_document = document.clone();
+    let recovery = Rc::new(Recovery::default());
+    #[cfg(target_os = "macos")]
+    let completed_recovery = recovery.clone();
     let nav_proxy = proxy.clone();
     let popup_proxy = proxy.clone();
     let popup_target = Rc::downgrade(target);
     let weak_views = Rc::downgrade(views);
     let popup_root = root.to_owned();
-    let mut builder = WebViewBuilder::new_with_web_context(&mut context)
+    // Explicit WebView2 environment / WKWebView configuration owns the store.
+    // Neither backend retains the optional WebContext (GTK-only context state).
+    let builder = WebViewBuilder::new()
         .with_devtools(cfg!(debug_assertions))
         // WKWebView otherwise grants media capture by default in Wry 0.58.2.
         .with_permission_handler(|_| wry::PermissionResponse::Default)
         .with_initialization_script(include_str!("links.js"))
         .with_navigation_handler(move |raw| {
             if is_popup && raw == "about:blank" {
+                nav_document.set(nav_document.get().wrapping_add(1));
                 return true;
             }
             let Ok(url) = url::Url::parse(&raw) else {
                 return false;
             };
             match destination(&url) {
-                Destination::Internal => true,
+                Destination::Internal => {
+                    nav_document.set(nav_document.get().wrapping_add(1));
+                    true
+                }
                 Destination::Blob => {
-                    let _ = nav_proxy.send_event(UserEvent::Blob(id, raw));
+                    let _ = nav_proxy.send_event(UserEvent::Blob(id, nav_document.get(), raw));
                     false
                 }
                 Destination::External => {
-                    if platform::open_external(&url).is_err() {
-                        errors::report("Could not open the link in its system application.");
-                    }
+                    // Windows dispatch uses native gesture metadata after build.
+                    // macOS fails closed until Wry exposes navigationAction.
                     false
                 }
                 Destination::Blocked => false,
@@ -68,14 +188,12 @@ pub(crate) fn create(
             let route = url::Url::parse(&raw).ok().map(|u| destination(&u));
             match route {
                 Some(Destination::Blob) => {
-                    let _ = popup_proxy.send_event(UserEvent::Blob(id, raw));
+                    #[cfg(not(windows))]
+                    let _ = popup_proxy.send_event(UserEvent::Blob(id, popup_document.get(), raw));
                 }
                 Some(Destination::External) => {
-                    if let Ok(url) = url::Url::parse(&raw)
-                        && platform::open_external(&url).is_err()
-                    {
-                        errors::report("Could not open the link in its system application.");
-                    }
+                    // Wry defers this callback and discards IsUserInitiated.
+                    // Native Windows NewWindowRequested handles external URLs.
                 }
                 _ if raw == "about:blank" || route == Some(Destination::Internal) => {
                     let Some(popup_target) = popup_target.upgrade() else {
@@ -84,17 +202,28 @@ pub(crate) fn create(
                     let Some(views) = weak_views.upgrade() else {
                         return NewWindowResponse::Deny;
                     };
-                    if views.borrow().len() >= 5 {
+                    if views.closing.get() || !views.borrow().contains_key(&id) {
+                        return NewWindowResponse::Deny;
+                    }
+                    if views.borrow().len() + views.creating.get() >= 5 {
                         errors::record("Popup limit reached.");
                         return NewWindowResponse::Deny;
                     }
-                    match create(
+                    views.creating.set(views.creating.get() + 1);
+                    let created = create(
                         &popup_target,
                         &views,
                         popup_proxy.clone(),
                         &popup_root,
                         Some(features),
-                    ) {
+                    );
+                    views.creating.set(views.creating.get() - 1);
+                    // Native construction pumps messages; opener may have closed.
+                    if views.closing.get() || !views.borrow().contains_key(&id) {
+                        drop(created);
+                        return NewWindowResponse::Deny;
+                    }
+                    match created {
                         Ok(view) => {
                             let response = platform::popup_response(&view.webview);
                             views.borrow_mut().insert(view.window.id(), Rc::new(view));
@@ -107,18 +236,35 @@ pub(crate) fn create(
             }
             NewWindowResponse::Deny
         });
-    if !is_popup {
-        builder = builder.with_url("https://www.messenger.com/");
-    }
-    let builder = platform::configure(builder, popup, proxy.clone(), id, root)?;
+    #[cfg(windows)]
+    let builder = platform::configure(builder, popup, root)?;
+    #[cfg(target_os = "macos")]
+    let builder = platform::configure(
+        builder.with_on_page_load_handler(move |event, _| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                completed_recovery.completed();
+            }
+        }),
+        popup,
+        proxy.clone(),
+        id,
+        recovery.clone(),
+    )?;
     let webview = builder.build(&window).map_err(|_| "Could not initialize the system WebView. Check the runtime, data directory and that the previous Messenger version is closed.")?;
     #[cfg(windows)]
-    platform::attach(&webview, proxy, id)
-        .map_err(|_| "Could not attach the native WebView lifecycle handlers.")?;
+    platform::attach(
+        &webview,
+        proxy,
+        id,
+        views.downloads.clone(),
+        recovery.clone(),
+        document,
+    )
+    .map_err(|_| "Could not attach the native WebView lifecycle handlers.")?;
     Ok(View {
         webview,
         window,
-        recoveries: Cell::new(0),
-        _context: context,
+        recovery,
+        document: view_document,
     })
 }

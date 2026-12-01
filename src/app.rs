@@ -1,10 +1,5 @@
-use crate::{
-    downloads, errors,
-    paths::Paths,
-    platform,
-    webview::{self, View},
-};
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use crate::{errors, paths::Paths, platform, webview};
+use std::rc::Rc;
 use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
@@ -13,20 +8,24 @@ use tao::{
 
 #[derive(Clone, Debug)]
 pub(crate) enum UserEvent {
-    Blob(WindowId, String),
+    Blob(WindowId, u64, String),
     RendererFailed(WindowId),
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    BrowserFailed,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    External(url::Url),
     // Wry does not expose WKUIDelegate webViewDidClose on macOS.
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     Close(WindowId),
 }
 
-pub(crate) type Views = Rc<RefCell<HashMap<WindowId, Rc<View>>>>;
+pub(crate) type Views = Rc<webview::Registry>;
 
 pub(crate) fn run() -> Result<(), &'static str> {
     platform::prepare()?;
     let paths = Paths::acquire().map_err(|_| "Could not lock the application data directory. Close all Messenger instances and check directory permissions.")?;
     errors::init(&paths.root);
-    if wry::webview_version().is_err() {
+    if !platform::runtime_supported() {
         return Err(
             "The system WebView runtime is unavailable. On Windows, install Microsoft Edge WebView2 Runtime from microsoft.com and restart Messenger.",
         );
@@ -37,7 +36,7 @@ pub(crate) fn run() -> Result<(), &'static str> {
     let window_target = Rc::new((*event_loop).clone());
     #[cfg(target_os = "macos")]
     platform::install_menu();
-    let views: Views = Rc::new(RefCell::new(HashMap::new()));
+    let views: Views = Rc::default();
     let view = webview::create(
         &window_target,
         &views,
@@ -46,11 +45,25 @@ pub(crate) fn run() -> Result<(), &'static str> {
         None,
     )?;
     let main_id = view.window.id();
-    views.borrow_mut().insert(main_id, Rc::new(view));
+    let view = Rc::new(view);
+    views.borrow_mut().insert(main_id, view.clone());
+    view.webview
+        .load_url(crate::navigation::START_URL)
+        .map_err(|_| "Could not open Messenger.")?;
+    drop(view);
     event_loop.run(move |event, _, control_flow| {
         let _keep_profile_lock = &paths;
-        *control_flow = ControlFlow::Wait;
+        *control_flow = if views.closing.get() {
+            ControlFlow::Exit
+        } else {
+            ControlFlow::Wait
+        };
         match event {
+            Event::UserEvent(UserEvent::External(url)) => {
+                if !views.closing.get() && platform::open_external(&url).is_err() {
+                    errors::report("Could not open the link in the system browser.");
+                }
+            }
             Event::WindowEvent {
                 window_id,
                 event: WindowEvent::CloseRequested | WindowEvent::Destroyed,
@@ -58,39 +71,34 @@ pub(crate) fn run() -> Result<(), &'static str> {
             }
             | Event::UserEvent(UserEvent::Close(window_id)) => {
                 if window_id == main_id {
-                    views.borrow_mut().clear();
+                    views.shutdown();
                     *control_flow = ControlFlow::Exit;
                 } else {
-                    views.borrow_mut().remove(&window_id);
+                    views.close(window_id);
                 }
             }
-            Event::UserEvent(UserEvent::Blob(id, url)) => {
-                let view = views.borrow().get(&id).cloned();
-                if let Some(view) = view {
-                    downloads::start_blob(&view.webview, &url);
-                }
+            Event::UserEvent(UserEvent::Blob(id, document, url)) => {
+                views.blob(id, document, &url);
             }
             Event::UserEvent(UserEvent::RendererFailed(id)) => {
-                let view = views.borrow().get(&id).cloned();
-                if let Some(view) = view {
-                    // Bound retries for each window; never restart indefinitely.
-                    if view.recoveries.get() < 2 {
-                        view.recoveries.set(view.recoveries.get() + 1);
-                        errors::record("Web content process failed; requesting a bounded reload.");
-                        if view.webview.load_url("https://www.messenger.com/").is_err() {
-                            errors::report(
-                                "Could not recover Messenger. Close and reopen the application.",
-                            );
-                        }
-                    } else {
-                        errors::report(
-                            "Messenger has repeatedly failed. Close and reopen the application.",
-                        );
-                    }
+                if let Err(message) = views.recover(id, main_id) {
+                    errors::record(message);
+                    views.shutdown();
+                    platform::fatal(message);
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(UserEvent::BrowserFailed) => {
+                if !views.closing.get() {
+                    views.shutdown();
+                    let message = "The browser process stopped. Reopen Messenger to continue.";
+                    errors::record(message);
+                    platform::fatal(message);
+                    *control_flow = ControlFlow::Exit;
                 }
             }
             Event::LoopDestroyed => {
-                views.borrow_mut().clear();
+                views.shutdown();
             }
             _ => {}
         }

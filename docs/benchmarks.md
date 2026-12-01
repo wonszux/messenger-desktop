@@ -121,3 +121,40 @@ checks the identities of owned descendants, stopping rather than starting the
 next profile run if survivors remain. Abnormal early exit is not a successful
 benchmark. No arbitrary Chromium flags, cache clearing, GPU changes or suspension
 are used. Compare changes in memory target only after real call/delivery tests.
+
+## Post-migration hardening comparison (2026-12-01)
+
+Compared input `cebbc4d1fdcbb0fe3238b9b968223d46ce1c1024` with the local hardening
+sources using Rust 1.94.0, MSVC 2022 14.44.35207, x64, static CRT and identical
+s/full-LTO/one-codegen-unit/abort/strip configuration. Both comparison builds use
+the **input commit's icons**. Separate snapshots were used; no live profile or
+repository history was changed.
+
+| Artifact | Bytes |
+|---|---:|
+| Input native EXE, rebuilt locally | 948,736 |
+| Hardened EXE, identical original icon resources | 955,904 |
+| Difference attributable to this source/configuration comparison | +7,168 (7 KiB) |
+| Current working-tree EXE with separately changed icons | 921,600 |
+| Current NSIS installer with those icons and signed bootstrapper | 2,177,069 |
+
+The ico/icns replacements and new SVG appeared concurrently in the working tree
+and were preserved. Their size effect is separate from this hardening work;
+the smaller current EXE is **not** evidence that the Rust changes reduced size.
+Historical tables/JSON above are retained as historical measurements, not mixed
+with this new toolchain/assets comparison. No RAM/CPU/energy benefit was measured.
+Local comparison binaries, raw feature trees and dedicated test profiles are
+retained under ignored `benchmark-results/` for inspection, not checked in.
+
+The runtime sampler now fails when no native window appears by its deadline;
+a bounded no-window helper verified that failure path locally. A window handle
+still is not Messenger readiness (`messengerReadyMs` remains null). Cumulative
+CPU of surviving processes is a separate field from interval CPU deltas; the
+first sample and samples lacking a valid CPU baseline report a null delta.
+`sampleIntervalSeconds` records the actual interval. Process ancestry, creation
+time, executable path and the browser's exact isolated data-folder argument are
+verified. Inconsistent identity aborts the sample. Abnormal cleanup requests
+normal wrapper closure and retains evidence; it never force-kills renderers or
+unrelated browsers. Sampling can still miss short-lived exited workers and is
+not an ETW accounting trace. Comparable account/session performance remains
+unmeasured; memory-target experiments remain deferred.

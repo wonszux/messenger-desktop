@@ -14,17 +14,34 @@ $savedNative = $env:MESSENGER_DATA_DIR
 $savedWebView = $env:WEBVIEW2_USER_DATA_FOLDER
 $samples = @()
 $starts = @()
-function OwnedProcesses([int]$RootId) {
-    $all = @(Get-CimInstance -Query 'SELECT ProcessId, ParentProcessId, Name FROM Win32_Process')
-    $ids = [Collections.Generic.HashSet[int]]::new()
-    [void]$ids.Add($RootId)
+function OwnedProcesses($RootProcess, [string]$Profile) {
+    $currentRoot = Get-Process -Id $RootProcess.Id -ErrorAction Stop
+    if ($currentRoot.StartTime -ne $RootProcess.StartTime -or $currentRoot.Path -ne $exe) { throw 'Wrapper process identity changed' }
+    $all = @(Get-CimInstance -Query 'SELECT ProcessId, ParentProcessId, CreationDate, Name, ExecutablePath, CommandLine FROM Win32_Process')
+    $verified = @{}
+    $verified[[int]$RootProcess.Id] = @{ created=$RootProcess.StartTime; path=$exe }
     do {
         $changed = $false
         foreach ($item in $all) {
-            if ($item.Name -eq 'msedgewebview2.exe' -and $ids.Contains([int]$item.ParentProcessId) -and $ids.Add([int]$item.ProcessId)) { $changed=$true }
+            $parentId = [int]$item.ParentProcessId
+            $itemId = [int]$item.ProcessId
+            if ($item.Name -ne 'msedgewebview2.exe' -or -not $verified.ContainsKey($parentId) -or $verified.ContainsKey($itemId)) { continue }
+            if (-not $item.ExecutablePath -or -not $item.CreationDate -or $item.CreationDate -lt $verified[$parentId].created) { throw 'Cannot verify WebView process identity' }
+            if ($parentId -eq $RootProcess.Id) {
+                $match = [regex]::Match($item.CommandLine, '(?:^|\s)--user-data-dir=(?:"(?<dir>[^"]+)"|(?<dir>[^\s"]+))(?=\s|$)')
+                if (-not $match.Success -or -not [string]::Equals([IO.Path]::GetFullPath($match.Groups['dir'].Value).TrimEnd('\'), $Profile.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'WebView browser does not use the isolated measurement profile' }
+            } elseif ($item.ExecutablePath -ne $verified[$parentId].path) { throw 'WebView child executable differs from its verified parent' }
+            $verified[$itemId] = @{ created=$item.CreationDate; path=$item.ExecutablePath }
+            $changed=$true
         }
     } while ($changed)
-    @(Get-Process -Id @($ids) -ErrorAction SilentlyContinue)
+    foreach ($itemId in @($verified.Keys)) {
+        $member = Get-Process -Id $itemId -ErrorAction SilentlyContinue
+        if ($member) {
+            if ($member.Path -ne $verified[$itemId].path -or [Math]::Abs(($member.StartTime - $verified[$itemId].created).TotalMilliseconds) -ge 1) { throw 'Sampled WebView process identity changed' }
+            $member
+        }
+    }
 }
 try {
     for ($run=1; $run -le $Repetitions; $run++) {
@@ -41,20 +58,27 @@ try {
                     Start-Sleep -Milliseconds 50
                     $process.Refresh()
                     if ($process.HasExited) { throw 'Application exited during startup' }
-                } while ($process.MainWindowHandle -eq 0 -and $timer.Elapsed.TotalSeconds -lt 30)
+                } while ($process.MainWindowHandle -eq [IntPtr]::Zero -and $timer.Elapsed.TotalSeconds -lt 30)
+                if ($process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Startup timed out without a native window; measurement failed' }
                 $starts += [pscustomobject]@{run=$run; cache=$cache; windowHandleMs=$timer.Elapsed.TotalMilliseconds; messengerReadyMs=$null}
                 $phases = if ($InteractivePhases) { @('active','minimized','restored') } else { @('unattended') }
                 foreach ($phase in $phases) {
                     if ($InteractivePhases) { [void](Read-Host "Put the test app in state '$phase', then press Enter. Do not log in with a real account for unattended tests") }
                     $previousCpu = @{}
+                    $previousAt = $null
+                    $previousUtc = $null
                     for ($second=0; $second -lt $SampleSeconds; $second++) {
-                        $members = @(OwnedProcesses $process.Id)
+                        $members = @(OwnedProcesses $process $profile)
+                        $sampleAt = $timer.Elapsed.TotalSeconds
+                        $sampleUtc = [DateTime]::UtcNow
                         $cpuDelta = 0.0
+                        $cpuBaselineComplete = $null -ne $previousAt
                         foreach ($member in $members) {
                             $key = "$($member.Id):$($member.StartTime.Ticks)"
                             $cpuNow = $member.TotalProcessorTime.TotalSeconds
                             if ($previousCpu.ContainsKey($key)) { $cpuDelta += [Math]::Max(0, $cpuNow-$previousCpu[$key]) }
-                            else { $cpuDelta += $cpuNow }
+                            elseif ($null -ne $previousUtc -and $member.StartTime.ToUniversalTime() -ge $previousUtc) { $cpuDelta += $cpuNow }
+                            else { $cpuBaselineComplete = $false }
                             $previousCpu[$key]=$cpuNow
                         }
                         $process.Refresh()
@@ -63,12 +87,17 @@ try {
                             wrapperPrivateBytes=$process.PrivateMemorySize64
                             treePrivateBytes=($members | Measure-Object PrivateMemorySize64 -Sum).Sum
                             processCount=$members.Count; wrapperThreads=$process.Threads.Count
-                            treeCpuSecondsDelta=$cpuDelta
+                            aliveProcessCpuSecondsTotal=($members | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
+                            sampleIntervalSeconds=$(if ($null -ne $previousAt) { $sampleAt-$previousAt } else { $null })
+                            cpuBaselineComplete=$cpuBaselineComplete
+                            treeCpuSecondsDelta=$(if ($cpuBaselineComplete) { $cpuDelta } else { $null })
                         }
+                        $previousAt = $sampleAt
+                        $previousUtc = $sampleUtc
                         Start-Sleep -Seconds 1
                     }
                 }
-                $ownedBeforeClose = @(OwnedProcesses $process.Id | Select-Object Id,StartTime)
+                $ownedBeforeClose = @(OwnedProcesses $process $profile | Select-Object Id,StartTime)
                 if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(15000)) { throw 'Graceful shutdown failed' }
                 Start-Sleep -Seconds 5
                 $remaining = @($ownedBeforeClose | Where-Object {
@@ -78,12 +107,10 @@ try {
                 if ($remaining.Count) { throw 'Owned WebView processes survived shutdown; stop and investigate before the next run' }
             } finally {
                 if (-not $process.HasExited) {
-                    # Restrict abnormal cleanup to the wrapper/WebView2 subtree;
-                    # never terminate an external browser launched through Shell.
-                    foreach ($member in @(OwnedProcesses $process.Id | Where-Object Id -ne $process.Id)) {
-                        if (-not $member.HasExited) { $member.Kill() }
-                    }
-                    if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+                    # Preserve evidence on abnormal shutdown. Never force-kill
+                    # a browser/renderer or guess ownership from a reused PID.
+                    [void]$process.CloseMainWindow()
+                    if (-not $process.WaitForExit(15000)) { Write-Warning 'Test wrapper remains open. Close it before another measurement.' }
                 }
                 $samples | ConvertTo-Json | Set-Content (Join-Path $outputPath 'samples.json')
                 $starts | ConvertTo-Json | Set-Content (Join-Path $outputPath 'starts.json')
