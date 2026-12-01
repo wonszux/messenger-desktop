@@ -83,7 +83,16 @@ checkout's Cargo config cannot accidentally alter the baseline's linkage flags.
 ## Runtime measurement protocol
 
 The repeatable script collects process-tree private bytes, wrapper private bytes,
-wrapper threads and CPU-second deltas, with process identity/ownership checks:
+wrapper threads and CPU-second deltas, with process identity/ownership checks.
+The final audit also adds private resident working-set bytes from Windows
+`Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate`, matched only to verified
+member PIDs. Missing/exited members produce null resident fields. These pages
+exclude shared resident pages; they can be summed without counting shared pages
+multiple times, but are not the complete physical footprint including shared code.
+The additional CIM counter query adds sampling overhead and may lag the process
+snapshot; do not combine this series with the older sampler's CPU series.
+
+Run the sampler with:
 
 ```powershell
 cargo build --locked --example runtime-window
@@ -172,7 +181,12 @@ unmeasured; memory-target experiments remain deferred.
 ## Final stabilization measurements (input `b2e0047`, 2026-12-01)
 
 These are account-free Windows observations, not an authenticated Messenger
-benchmark. All three source revisions were rebuilt locally with rustc 1.99.1,
+benchmark. The table was refreshed in the final audit of existing HEAD `edda30f`
+using the same verified EXE hashes. The earlier series remains in
+`measurements.json.finalStabilization`; the fresh series, ranges and sampler hash
+are in `measurements.json.finalAudit`. Historical source snapshots (including
+icons) matched 30 original Tauri and 22 first-native inputs without differences.
+All three source revisions were rebuilt locally with rustc 1.99.1,
 MSVC 14.51.36260.0, WebView2 158.0.4370.45, Windows 11 10.0.26300 and the same
 s/full-LTO/one-codegen-unit profile. Tauri uses its original dynamic CRT and CLI
 2.11.1 packaging; native uses the deployed static CRT. Original assets per revision
@@ -190,22 +204,38 @@ hashes are retained. The successful production native EXE hash stayed unchanged.
 | Metric | `26ff3be` Tauri | `cebbc4d` first native | Stabilized |
 |---|---:|---:|---:|
 | EXE bytes | 3122176 | 940544 | 914432 |
-| NSIS bytes | 1098900 | 2176516 | 2175091 |
-| Native main-window ms, fresh / warm profile | 63.70 / 54.71 | 61.75 / 63.24 | 58.76 / 56.84 |
-| Wrapper private commit MiB, warm / restored | 3.98 | 3.54 | 3.47 |
-| Whole-tree private commit MiB, warm / restored | 241.57 | 251.37 | 472.00 |
-| Tree CPU % of one logical CPU, warm / restored | 0.28 | 0.28 | 6.41 |
-| Tree CPU % of one logical CPU, warm / minimized | 0.00 | 0.00 | 0.00 |
+| NSIS bytes | 1098900 | 2176516 | 2175153 |
+| Native main-window ms, fresh / warm profile | 66.54 / 70.59 | 58.48 / 57.40 | 45.03 / 45.58 |
+| Wrapper private commit MiB, warm / restored | 3.91 | 3.48 | 3.53 |
+| Whole-tree private commit MiB, warm / restored | 241.00 | 242.64 | 453.80 |
+| Wrapper private resident RAM MiB, warm / restored | 2.95 | 2.51 | 2.56 |
+| Whole-tree private resident RAM MiB, warm / restored | 118.38 | 121.07 | 232.19 |
+| Wrapper CPU % of one logical CPU, warm / restored | 0.00 | 0.00 | 0.00 |
+| Tree CPU % of one logical CPU, warm / restored | 0.78 | 0.00 | 2.87 |
+| Wrapper CPU % of one logical CPU, warm / minimized | 0.00 | 0.00 | 0.00 |
+| Tree CPU % of one logical CPU, warm / minimized | 0.26 | 0.26 | 0.26 |
 | Process count in reported warm samples | 7 | 7 | 8 |
 
 The native-window timer includes helper process/polling overhead and is not
-usable UI readiness or an OS-cold start. Memory is private **commit**, not physical
-resident RAM, and avoids summing shared working sets. WebView2 combines browser
+usable UI readiness or an OS-cold start. Private **commit** is separate from
+private resident RAM; shared working sets are not summed. WebView2 combines browser
 engine and page costs; those two costs were not independently isolated. Restored
 means no scripted interaction, not a confirmed idle conversation or foreground focus.
 Zero CPU deltas are quantized observations over short intervals, not a zero-cost
 guarantee. Full per-run summaries, metadata, artifact and source hashes are in
 `measurements.json`; raw profiles/samples remain under ignored `benchmark-results/`.
+
+Against first native, the current EXE differs by -26,112 bytes and the packaged
+installer by -1,363 bytes; against rebuilt Tauri, -2,207,744 and +1,076,253 bytes.
+This audit changed neither production sources nor icons, and the EXE hash stayed
+identical. The previous current installer was 2,175,091 bytes; repackaging the
+same production code yielded 2,175,153 bytes. Installer byte reproducibility is
+not asserted across changed source timestamps/toolchains. Two subsequent packages
+at the same output path with unchanged inputs/file metadata matched SHA-256
+`d104ac06741e582c319d56ae2186a09850283175543307c23020f06729414ed6`
+(2,174,855 bytes); the intervening EXE rebuild changed file metadata while
+preserving EXE bytes. The native/legacy bootstrapper strategy and historical icon changes
+prevent attributing size differences solely to the Rust wrapper changes.
 
 The start documents differ: historical versions use Messenger, while current code
 uses Facebook messages. Network/page state and workstation background load are

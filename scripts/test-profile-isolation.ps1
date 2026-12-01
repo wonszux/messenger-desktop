@@ -1,12 +1,14 @@
 param(
     [Parameter(Mandatory)][string]$LegacyExecutable,
     [string]$ProbeExecutable = 'target/debug/examples/native-smoke.exe',
+    [string]$WindowProbeExecutable = 'target/debug/examples/runtime-window.exe',
     [string]$OutputDirectory = 'benchmark-results/profile-isolation'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $legacy = (Resolve-Path -LiteralPath $LegacyExecutable).Path
 $probe = (Resolve-Path -LiteralPath $ProbeExecutable).Path
+$windowProbe = (Resolve-Path -LiteralPath $WindowProbeExecutable).Path
 $outputPath = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force $outputPath | Out-Null
 $savedNative = $env:MESSENGER_DATA_DIR
@@ -36,7 +38,12 @@ function Wait-Ready($Owner, [string]$Kind, [string]$LogBase, [string]$Profile) {
 }
 function Close-TestOwner($Owner) {
     if ($Owner -and -not $Owner.HasExited) {
-        if (-not $Owner.CloseMainWindow() -or -not $Owner.WaitForExit(15000)) { throw 'Test owner did not close; inspect the retained isolated profile before retrying' }
+        $current = Get-Process -Id $Owner.Id -ErrorAction Stop
+        if ($current.StartTime -ne $Owner.StartTime -or $current.Path -notin @($probe, $legacy)) { throw 'Test owner identity changed' }
+        # Tao can expose its internal event HWND through MainWindowHandle.
+        # Close only the helper's unique main-window title/class/PID match.
+        & $windowProbe $Owner.Id close | Out-Null
+        if ($LASTEXITCODE -ne 0 -or -not $Owner.WaitForExit(15000)) { throw 'Test owner did not close; inspect the retained isolated profile before retrying' }
     }
 }
 function Close-TestContender($Contender, [string]$Kind) {

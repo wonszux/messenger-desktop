@@ -90,6 +90,14 @@ try {
                     $previousWrapperCpu = $null
                     for ($second=0; $second -lt $SampleSeconds; $second++) {
                         $members = @(OwnedProcesses $process $profile)
+                        # Private resident pages can be summed without counting
+                        # shared WebView2 pages more than once. Missing/exited
+                        # members invalidate this field, not turn it into zero.
+                        $resident = @{}
+                        Get-CimInstance -Query 'SELECT IDProcess, WorkingSetPrivate FROM Win32_PerfRawData_PerfProc_Process' | ForEach-Object {
+                            $resident[[int]$_.IDProcess] = [long]$_.WorkingSetPrivate
+                        }
+                        $residentComplete = @($members | Where-Object { $_.HasExited -or -not $resident.ContainsKey($_.Id) }).Count -eq 0
                         $sampleAt = $timer.Elapsed.TotalSeconds
                         $sampleUtc = [DateTime]::UtcNow
                         $cpuDelta = 0.0
@@ -110,6 +118,8 @@ try {
                             run=$run; cache=$cache; phase=$phase; elapsedSeconds=$timer.Elapsed.TotalSeconds
                             wrapperPrivateBytes=$process.PrivateMemorySize64
                             treePrivateBytes=($members | Measure-Object PrivateMemorySize64 -Sum).Sum
+                            wrapperPrivateWorkingSetBytes=$(if ($residentComplete) { $resident[$process.Id] } else { $null })
+                            treePrivateWorkingSetBytes=$(if ($residentComplete) { ($members | ForEach-Object { $resident[$_.Id] } | Measure-Object -Sum).Sum } else { $null })
                             processCount=$members.Count; wrapperThreads=$process.Threads.Count
                             aliveProcessCpuSecondsTotal=($members | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
                             sampleIntervalSeconds=$(if ($null -ne $previousAt) { $sampleAt-$previousAt } else { $null })
