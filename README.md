@@ -38,8 +38,9 @@ signing, notarization and device validation are separate release gates.
 ## Behavior and data
 
 Only scoped messaging/authentication routes stay inside the app. Windows opens
-external HTTP(S) links using native gesture/initiator metadata; programmatic
-navigation is not assumed to be a click. OS schemes, including mailto/tel, are
+external HTTP(S) links using native activation metadata and source scope checks.
+Top-level navigation lacks initiating-frame metadata, and browser activation is
+not proof of physical input; see the architecture notes. OS schemes, including mailto/tel, are
 blocked. macOS external dispatch is blocked pending a suitable native gesture
 adapter. The original `window.open`, opener references and download metadata
 remain intact. There are at most four managed popup windows.

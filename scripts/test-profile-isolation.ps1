@@ -68,7 +68,7 @@ try {
                 if ($pair[1] -eq 'legacy') {
                     $children = @(Get-CimInstance -Query "SELECT ProcessId FROM Win32_Process WHERE ParentProcessId=$($contender.Id)")
                     if ($children.Count) { throw 'Legacy contender created child processes during exclusive ownership' }
-                    Write-Warning 'Legacy contender created no browser child but hung during failed startup. Legacy controlled-exit behavior remains a blocker; this is not a passing controlled-rejection test.'
+                    Write-Warning 'Legacy contender created no browser child but hung during failed startup. Profile exclusion passed; graceful rejection in the historical wrapper did not. No production workaround is added for that legacy UX limitation.'
                     Close-TestContender $contender 'legacy'
                 } else { throw 'Conflicting instance did not exit' }
             } elseif ($contender.ExitCode -eq 0) { throw 'Conflicting instance did not report failure' }

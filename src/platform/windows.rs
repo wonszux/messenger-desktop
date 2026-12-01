@@ -239,6 +239,11 @@ pub(crate) fn attach(
                 let mut redirected = BOOL::default();
                 args.IsRedirected(&mut redirected)?;
                 let mut source = windows::core::PWSTR::null();
+                // Source is the current top-level document, NOT the initiating
+                // frame. NavigationStarting exposes no equivalent of popup
+                // OriginalSourceFrameInfo. This is a scope check, not frame
+                // provenance or proof of a physical click (host APIs also set
+                // IsUserInitiated). Do not carry activation across redirects.
                 sender.Source(&mut source)?;
                 let source = take_pwstr(source);
                 if let Some(url) = url.filter(|url| {
@@ -382,9 +387,6 @@ pub(crate) fn attach(
                 if let Some(args) = args {
                     let mut success = BOOL::default();
                     args.IsSuccess(&mut success)?;
-                    if success.as_bool() {
-                        recovery.completed();
-                    }
                     if !success.as_bool() {
                         let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                         args.WebErrorStatus(&mut status)?;
@@ -456,7 +458,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn external_dispatch_requires_native_gesture_and_scoped_initiator() {
+    fn external_dispatch_requires_native_activation_and_scoped_source() {
         let url = url::Url::parse("https://example.test/").unwrap();
         assert!(external_allowed(&url, crate::navigation::START_URL, true));
         assert!(!external_allowed(&url, crate::navigation::START_URL, false));

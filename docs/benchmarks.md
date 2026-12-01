@@ -86,8 +86,9 @@ The repeatable script collects process-tree private bytes, wrapper private bytes
 wrapper threads and CPU-second deltas, with process identity/ownership checks:
 
 ```powershell
-./scripts/measure-runtime.ps1 -Executable ./target/release/messenger-desktop.exe -InteractivePhases -OutputDirectory benchmark-results/native-runtime
-./scripts/measure-runtime.ps1 -Executable C:/path/to/baseline.exe -InteractivePhases -OutputDirectory benchmark-results/baseline-runtime
+cargo build --locked --example runtime-window
+./scripts/measure-runtime.ps1 -Executable ./target/release/messenger-desktop.exe -AutomaticPhases -OutputDirectory benchmark-results/native-runtime
+./scripts/measure-runtime.ps1 -Executable C:/path/to/baseline.exe -AutomaticPhases -OutputDirectory benchmark-results/baseline-runtime
 ```
 
 It creates fresh isolated directories per round, runs fresh-profile then
@@ -99,12 +100,21 @@ a live profile or run competing instances. For an authenticated comparison use
 explicitly prepared disposable sessions and document the state; never export
 tokens or encryption material to the measurements.
 
-Interactive phases ask the operator to activate, minimize and restore the app.
-No foreground/minimized state is guessed from private bytes. Actual web readiness
+Automatic phases restore/minimize the owned main window with a test-only Win32
+probe, checking `IsIconic`; they do not prove foreground focus or page readiness.
+The probe filters the static title/class within the verified test PID and is not
+linked into the production EXE. `.NET MainWindowHandle` can select Tao's visible
+internal thread-event window and must not be used to close the test application.
+Interactive phases still let an operator choose the state instead. No
+foreground/minimized state is guessed from private bytes. Actual web readiness
 must be timed separately against a consistent visible criterion (conversation
 list usable and expected history loaded), across at least three repetitions.
 The script deliberately leaves messengerReadyMs null rather than substituting
-window-handle time, page-load completion or process existence.
+main-window time (including helper startup/polling overhead), page-load completion
+or process existence. It records binary/helper hashes and refuses an EXE changed
+between launches. CPU subtraction uses a floating-point zero: PowerShell selects
+an integer Math.Max overload for `Max(0, fraction)`, silently rounding small CPU
+deltas away.
 
 Compute CPU from tree CPU-second delta divided by the **actual** elapsed interval;
 report percent of one logical CPU and optionally normalize by processor count.
@@ -158,3 +168,57 @@ normal wrapper closure and retains evidence; it never force-kills renderers or
 unrelated browsers. Sampling can still miss short-lived exited workers and is
 not an ETW accounting trace. Comparable account/session performance remains
 unmeasured; memory-target experiments remain deferred.
+
+## Final stabilization measurements (input `b2e0047`, 2026-12-01)
+
+These are account-free Windows observations, not an authenticated Messenger
+benchmark. All three source revisions were rebuilt locally with rustc 1.99.1,
+MSVC 14.51.36260.0, WebView2 158.0.4370.45, Windows 11 10.0.26300 and the same
+s/full-LTO/one-codegen-unit profile. Tauri uses its original dynamic CRT and CLI
+2.11.1 packaging; native uses the deployed static CRT. Original assets per revision
+were retained; current icons already differed from `cebbc4d` before this task.
+
+Three fresh/warm profile pairs per version ran sequentially, with ten samples
+after restore and ten after verified native minimization. Each per-run summary
+uses the last five samples of a phase, then the table takes the median of those
+three summaries. CPU uses actual elapsed intervals and percent of one logical
+CPU (the machine has 12). No other application's WebView2 process was included.
+Every accepted launch ended normally and its verified descendants disappeared.
+The probe was extended for Tauri's window class/visibility semantics; exact tool
+hashes are retained. The successful production native EXE hash stayed unchanged.
+
+| Metric | `26ff3be` Tauri | `cebbc4d` first native | Stabilized |
+|---|---:|---:|---:|
+| EXE bytes | 3122176 | 940544 | 914432 |
+| NSIS bytes | 1098900 | 2176516 | 2175091 |
+| Native main-window ms, fresh / warm profile | 63.70 / 54.71 | 61.75 / 63.24 | 58.76 / 56.84 |
+| Wrapper private commit MiB, warm / restored | 3.98 | 3.54 | 3.47 |
+| Whole-tree private commit MiB, warm / restored | 241.57 | 251.37 | 472.00 |
+| Tree CPU % of one logical CPU, warm / restored | 0.28 | 0.28 | 6.41 |
+| Tree CPU % of one logical CPU, warm / minimized | 0.00 | 0.00 | 0.00 |
+| Process count in reported warm samples | 7 | 7 | 8 |
+
+The native-window timer includes helper process/polling overhead and is not
+usable UI readiness or an OS-cold start. Memory is private **commit**, not physical
+resident RAM, and avoids summing shared working sets. WebView2 combines browser
+engine and page costs; those two costs were not independently isolated. Restored
+means no scripted interaction, not a confirmed idle conversation or foreground focus.
+Zero CPU deltas are quantized observations over short intervals, not a zero-cost
+guarantee. Full per-run summaries, metadata, artifact and source hashes are in
+`measurements.json`; raw profiles/samples remain under ignored `benchmark-results/`.
+
+The start documents differ: historical versions use Messenger, while current code
+uses Facebook messages. Network/page state and workstation background load are
+not controlled sufficiently for a causal comparison. In particular, the larger
+current WebView tree is not attributed to the Rust stabilization, and smaller EXEs
+are not attributed solely to source changes because the historical icons differ.
+The native installer embeds the signed 1,841,888-byte Evergreen bootstrapper; the
+legacy installer obtains runtime prerequisites differently. No authenticated
+startup, RAM, CPU or energy improvement is established by these observations.
+
+Preliminary CPU deltas were invalid because PowerShell selected integer Math.Max;
+preliminary close/start timing also used the wrong visible Tao helper HWND. Those
+series and diagnostic builds are discarded, not averaged into this table. Real
+Messenger readiness, OS-cold startup, resident RAM, a long authenticated session
+and macOS device performance remain unmeasured release gates. Historical tables
+above remain historical evidence, with their original toolchains/configurations.

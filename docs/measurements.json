@@ -635,5 +635,647 @@
   },
   "sourceRevision": "Uncommitted review branch; finalSourceHashes identify the measured implementation. No release published.",
   "requiredWebView2ApiRuntimeMajor": 114,
-  "fixtureSourceHash": "638ab5ea5e175d6dc2cbccbdf74cea05183759dfcbffe0390326ddedbc26f557"
+  "fixtureSourceHash": "638ab5ea5e175d6dc2cbccbdf74cea05183759dfcbffe0390326ddedbc26f557",
+  "finalStabilization": {
+    "measuredAt": "2026-12-01T18:56:23.889849+00:00",
+    "inputCommit": "b2e004785260fa69d118d8367b5ac3858288aeb7",
+    "branch": "refactor/native-wry-tao",
+    "environment": {
+      "os": "Windows 11 Pro 10.0.26300",
+      "rust": "1.99.1",
+      "msvc": "14.51.36260.0",
+      "webview2": "158.0.4370.45",
+      "cpu": "Intel Core i5-10600KF",
+      "logicalCpus": 12
+    },
+    "protocol": {
+      "repetitions": 3,
+      "samplesPerPhase": 10,
+      "reportedTailSamples": 5,
+      "phaseOrder": [
+        "restored, no interaction",
+        "native minimized"
+      ],
+      "memory": "PrivateMemorySize64: private committed bytes, not resident working set",
+      "cpu": "CPU-second delta / measured interval, percent of one logical CPU; median across three per-run tail summaries",
+      "profile": "new isolated root per pair; fresh then warm sequentially",
+      "windowTime": "native main-window handle detection including helper overhead; not OS-cold or usable Messenger readiness"
+    },
+    "artifacts": {
+      "tauri": {
+        "exeBytes": 3122176,
+        "installerBytes": 1098900,
+        "exeSha256": "794e393dde6609b5cd1a0e61ed907082ed67e0990832fd9fa4e75fc3f65c1c9a",
+        "installerSha256": "52e3feb83706b02aeecdb2e088682eaa6a23b6517e01fcee9e897935d4ce36f5"
+      },
+      "firstNative": {
+        "exeBytes": 940544,
+        "installerBytes": 2176516,
+        "exeSha256": "761793f1fb6d379624ec46ef31a9477f3ac9ca4d12d3976dd28ef2288b31490a",
+        "installerSha256": "56bc7104aff6ebc77b4ac20d0da5bd2f82f93eb53ef734b40aa375c8182d071b"
+      },
+      "stabilized": {
+        "exeBytes": 914432,
+        "installerBytes": 2175091,
+        "exeSha256": "a3ba3a6b73a3e2e74bbbd6b140d61abc2e8cd7b3aecfaad93c59212605fe133c",
+        "installerSha256": "1e6c1ee613797138d1902671173c55e7fcc24a99f2247333308c1f3501f75f39"
+      }
+    },
+    "runtime": {
+      "tauri": {
+        "metadata": {
+          "executable": "C:\\Users\\fabia\\AppData\\Local\\Temp\\messenger-tauri-baseline-26ff3be\\src-tauri\\target\\release\\messenger-desktop-tauri.exe",
+          "sha256": "794E393DDE6609B5CD1A0E61ED907082ED67E0990832FD9FA4E75FC3F65C1C9A",
+          "exeBytes": 3122176,
+          "measuredAt": "2026-12-01T18:52:56.0317959Z",
+          "repetitions": 3,
+          "sampleSeconds": 10,
+          "interactivePhases": false,
+          "automaticPhases": true,
+          "windowProbeSha256": "9514D5058A6DD155CDC6DB25A9ACC02326770F6FB11BD608266FD15D5D1282D9"
+        },
+        "rawDirectory": "benchmark-results/stabilization-measured-tauri-complete",
+        "fresh-profile": {
+          "windowMs": [
+            239.2774,
+            57.1762,
+            63.695
+          ],
+          "active": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.96875,
+              "treePrivateMiB": 256.91015625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 2.7824308430598066,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.9296875,
+              "treePrivateMiB": 249.96484375,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.5566756463347166,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.921875,
+              "treePrivateMiB": 255.703125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.8413781348447973,
+              "processCountMin": 7,
+              "processCountMax": 7
+            }
+          ],
+          "minimized": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.96875,
+              "treePrivateMiB": 222.28125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.2800758838047702,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.9296875,
+              "treePrivateMiB": 248.64453125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.0,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.921875,
+              "treePrivateMiB": 220.37109375,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.8315615823551625,
+              "processCountMin": 7,
+              "processCountMax": 7
+            }
+          ]
+        },
+        "warm-profile": {
+          "windowMs": [
+            61.7146,
+            54.7138,
+            51.4993
+          ],
+          "active": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.9609375,
+              "treePrivateMiB": 250.12890625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.8370286548791483,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.98046875,
+              "treePrivateMiB": 241.5703125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.2771219373059903,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 4.046875,
+              "treePrivateMiB": 240.47265625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.2768633363235164,
+              "processCountMin": 7,
+              "processCountMax": 7
+            }
+          ],
+          "minimized": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.9609375,
+              "treePrivateMiB": 224.93359375,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.0,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.98046875,
+              "treePrivateMiB": 223.40625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.2784132529341193,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 4.046875,
+              "treePrivateMiB": 222.9140625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.0,
+              "processCountMin": 7,
+              "processCountMax": 7
+            }
+          ]
+        }
+      },
+      "firstNative": {
+        "metadata": {
+          "executable": "C:\\Users\\fabia\\Desktop\\kod\\messenger-desktop\\benchmark-results\\cebbc4d-source\\target\\release\\messenger-desktop.exe",
+          "sha256": "761793F1FB6D379624EC46EF31A9477F3AC9CA4D12D3976DD28EF2288B31490A",
+          "exeBytes": 940544,
+          "measuredAt": "2026-12-01T18:41:30.2023674Z",
+          "repetitions": 3,
+          "sampleSeconds": 10,
+          "interactivePhases": false,
+          "automaticPhases": true,
+          "windowProbeSha256": "9D6DB6BFDECDC6F6FFFEAE1A75BFEBCE0E35EA3D5C559BEC8BE76FC2C4B4E78B"
+        },
+        "rawDirectory": "benchmark-results/stabilization-measured-first-native",
+        "fresh-profile": {
+          "windowMs": [
+            66.4812,
+            61.7481,
+            59.0449
+          ],
+          "active": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.6484375,
+              "treePrivateMiB": 255.87890625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 1.119462319919261,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.48046875,
+              "treePrivateMiB": 259.03515625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.5581942414502862,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.5,
+              "treePrivateMiB": 257.30078125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 3.3539545789762033,
+              "processCountMin": 7,
+              "processCountMax": 7
+            }
+          ],
+          "minimized": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.6484375,
+              "treePrivateMiB": 222.16796875,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.2761233253540025,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.48046875,
+              "treePrivateMiB": 223.0234375,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.5617503789478174,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.5,
+              "treePrivateMiB": 220.421875,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.0,
+              "processCountMin": 7,
+              "processCountMax": 7
+            }
+          ]
+        },
+        "warm-profile": {
+          "windowMs": [
+            68.4194,
+            63.24,
+            62.3526
+          ],
+          "active": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.6015625,
+              "treePrivateMiB": 251.3671875,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.0,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.4765625,
+              "treePrivateMiB": 257.23828125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.8363253262163876,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.53515625,
+              "treePrivateMiB": 249.23828125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.2781820393355279,
+              "processCountMin": 7,
+              "processCountMax": 7
+            }
+          ],
+          "minimized": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.6015625,
+              "treePrivateMiB": 225.93359375,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.27958593582360275,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.4765625,
+              "treePrivateMiB": 231.21484375,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.0,
+              "processCountMin": 7,
+              "processCountMax": 7
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.53515625,
+              "treePrivateMiB": 224.1484375,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.0,
+              "processCountMin": 7,
+              "processCountMax": 7
+            }
+          ]
+        }
+      },
+      "stabilized": {
+        "metadata": {
+          "executable": "C:\\Users\\fabia\\Desktop\\kod\\messenger-desktop\\target\\release\\messenger-desktop.exe",
+          "sha256": "A3BA3A6B73A3E2E74BBBD6B140D61ABC2E8CD7B3AECFAAD93C59212605FE133C",
+          "exeBytes": 914432,
+          "measuredAt": "2026-12-01T18:38:43.7644387Z",
+          "repetitions": 3,
+          "sampleSeconds": 10,
+          "interactivePhases": false,
+          "automaticPhases": true,
+          "windowProbeSha256": "9D6DB6BFDECDC6F6FFFEAE1A75BFEBCE0E35EA3D5C559BEC8BE76FC2C4B4E78B"
+        },
+        "rawDirectory": "benchmark-results/stabilization-measured-current",
+        "fresh-profile": {
+          "windowMs": [
+            114.3313,
+            56.7081,
+            58.7601
+          ],
+          "active": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.48828125,
+              "treePrivateMiB": 559.00390625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 2.225945150111597,
+              "processCountMin": 8,
+              "processCountMax": 8
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.5390625,
+              "treePrivateMiB": 557.125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 3.075187938042071,
+              "processCountMin": 8,
+              "processCountMax": 8
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.484375,
+              "treePrivateMiB": 475.1171875,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 5.05168407161174,
+              "processCountMin": 8,
+              "processCountMax": 8
+            }
+          ],
+          "minimized": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.48828125,
+              "treePrivateMiB": 484.16015625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.27269700355820287,
+              "processCountMin": 8,
+              "processCountMax": 8
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.5390625,
+              "treePrivateMiB": 481.953125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.841712011525789,
+              "processCountMin": 8,
+              "processCountMax": 8
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.484375,
+              "treePrivateMiB": 414.6171875,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 1.1224171542551542,
+              "processCountMin": 8,
+              "processCountMax": 8
+            }
+          ]
+        },
+        "warm-profile": {
+          "windowMs": [
+            54.1748,
+            57.5268,
+            56.8443
+          ],
+          "active": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.46875,
+              "treePrivateMiB": 472.1640625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 6.414262227855012,
+              "processCountMin": 8,
+              "processCountMax": 8
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.46484375,
+              "treePrivateMiB": 471.078125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 6.7537746306108515,
+              "processCountMin": 8,
+              "processCountMax": 8
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.48828125,
+              "treePrivateMiB": 472.0,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 5.616061857839269,
+              "processCountMin": 8,
+              "processCountMax": 8
+            }
+          ],
+          "minimized": [
+            {
+              "run": 1,
+              "wrapperPrivateMiB": 3.46875,
+              "treePrivateMiB": 415.3828125,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.2794358632547295,
+              "processCountMin": 8,
+              "processCountMax": 8
+            },
+            {
+              "run": 2,
+              "wrapperPrivateMiB": 3.46484375,
+              "treePrivateMiB": 410.54296875,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.0,
+              "processCountMin": 8,
+              "processCountMax": 8
+            },
+            {
+              "run": 3,
+              "wrapperPrivateMiB": 3.48828125,
+              "treePrivateMiB": 412.19140625,
+              "wrapperCpuOneCorePercent": 0.0,
+              "treeCpuOneCorePercent": 0.0,
+              "processCountMin": 8,
+              "processCountMax": 8
+            }
+          ]
+        }
+      }
+    },
+    "validation": {
+      "rustTests": 13,
+      "domTests": 16,
+      "installerCases": 32,
+      "fmt": "pass",
+      "clippyAllTargetsWarningsDenied": "pass",
+      "windowsMsrv192": "pass",
+      "releaseBuildAndPackage": "pass",
+      "nativeFailedRecoveryAndRepeatedRendererFault": "pass",
+      "browserProcessFault": "pass",
+      "profileExclusion": "pass, historical contender graceful exit not provided",
+      "crt": "OS DLLs only",
+      "localSameSourceExeRebuildSha256": "a3ba3a6b73a3e2e74bbbd6b140d61abc2e8cd7b3aecfaad93c59212605fe133c",
+      "accountAndMacNativeVerification": "not performed"
+    },
+    "limitations": [
+      "No private account/profile used; no authenticated Messenger readiness/performance claim.",
+      "Baseline commits use messenger.com; stabilized start URL is Facebook messages. Website workloads are not equivalent.",
+      "Sequential workstation samples, background load not fully isolated; no causal performance improvement inferred.",
+      "All preliminary CPU series and MainWindowHandle-based closure series were discarded. Final matching handles Tao and Tauri classes; probe hashes retain harness provenance.",
+      "CPU summaries have Windows timer quantization and short sampling intervals; zero observed delta does not prove zero CPU.",
+      "Private commit is not physical resident RAM; engine and page costs are combined within WebView2.",
+      "No OS-cold startup, usable UI readiness, long authenticated session, or native macOS runtime measurements."
+    ],
+    "sourceHashes": [
+      {
+        "path": ".cargo/config.toml",
+        "sha256": "a7dd8303a95c69613fc6cbf2b27492e694dcf73bdbb9c17a69be2bb28ee36f21"
+      },
+      {
+        "path": ".github/workflows/ci.yml",
+        "sha256": "243a3a3cf3ae4dbf1c7ec13de052200d9882bb614b6f334ea8c4ae3adf875c07"
+      },
+      {
+        "path": "Cargo.lock",
+        "sha256": "af0a99e6d12a5f718a21a4a317412e200af29e797c2852bb6514f99adf19b46d"
+      },
+      {
+        "path": "Cargo.toml",
+        "sha256": "b756737df059d70ef8ad06356db95c600e0fd711aef4d939d5aed23c17c2d0d6"
+      },
+      {
+        "path": "build.rs",
+        "sha256": "4e875346c0ff2c69a286cdf402db5cf0b2f357082b403c37d2073f817351a618"
+      },
+      {
+        "path": "examples/native-smoke.rs",
+        "sha256": "78b1cf5de66e6b93182b1b81fe42922cd5de25a5c1f8fb9ebdb17d7af31c433c"
+      },
+      {
+        "path": "examples/runtime-window.rs",
+        "sha256": "90c1c5df4f512380f71af7d3d22026e5b4152978980e791655977a4127f3d9f9"
+      },
+      {
+        "path": "installer/messenger.nsi",
+        "sha256": "9ea7eebc77b95be68b5ace49c8ef30cd673312bf2aaaf9b61b3ea4ee2d235ff1"
+      },
+      {
+        "path": "resources/Info.plist",
+        "sha256": "f6c4b8a67d2530353eb3940c2963152b9c0c608713f3039980142c3ef9803e54"
+      },
+      {
+        "path": "resources/app.manifest",
+        "sha256": "182b31ac468cadba38238362878ecdad72fb225ffcd67f3d82d0d31442b509fc"
+      },
+      {
+        "path": "resources/icon.icns",
+        "sha256": "ee376eb68f62aa4879ace440edf4cb952207d3a34bf854e08e569e8c6e615040"
+      },
+      {
+        "path": "resources/icon.ico",
+        "sha256": "e33fb2f96cc65cd562b1c0063b82213070ae11cbf1907e986029139d281d79a0"
+      },
+      {
+        "path": "resources/icon.svg",
+        "sha256": "769795bbac9e9008e1db3a1075ddd9d7e57a4f61fea5504ca2bbea460b4c9146"
+      },
+      {
+        "path": "resources/windows.rc",
+        "sha256": "7542f1f39066228eca2e4bd0707b7c2c4d7976bd64efd66b7d19c57a5d141c70"
+      },
+      {
+        "path": "scripts/dependency-counts.ps1",
+        "sha256": "94c1c39e40f9909ac0bcdb906a91ee99b66ee863011b4842f82fbaaacd944cfd"
+      },
+      {
+        "path": "scripts/measure-builds.ps1",
+        "sha256": "66f3aa0be902cf174504eff59b4974fedb260c8ba248236e4f76c145865d182f"
+      },
+      {
+        "path": "scripts/measure-rebuilds.ps1",
+        "sha256": "397d3eb8b48337650c5cd3578057f26cd937cc3b9ea42f7379c3bee141e9aadb"
+      },
+      {
+        "path": "scripts/measure-runtime.ps1",
+        "sha256": "1f847c988c49de4ad35b12f2205124b52f2e6fd200ab6dff974f83ae5db1bb1a"
+      },
+      {
+        "path": "scripts/package-macos.sh",
+        "sha256": "60f7149a29e29d3807f2bb32557bac54b96ca572a64c3b5bda57eaaabfb7ade0"
+      },
+      {
+        "path": "scripts/package-windows.ps1",
+        "sha256": "64b3218eeda224118ba8bc0d68fe09e697dc16c7317ac5dfba0fd41c5d772f2e"
+      },
+      {
+        "path": "scripts/test-installer.ps1",
+        "sha256": "fc7231e7e10f9cbbbbb254e59fcf9f41d6c6a6d054d93d3954035721cc5d9059"
+      },
+      {
+        "path": "scripts/test-profile-isolation.ps1",
+        "sha256": "613379722d22f5962d01aac4b60a5117709f337a190b8da4bad7cec86d903760"
+      },
+      {
+        "path": "src/app.rs",
+        "sha256": "956cb40e3fd3bf5a19f498f10901e046dcf3cffe0364a586d95e5a27cb08c598"
+      },
+      {
+        "path": "src/downloads.rs",
+        "sha256": "5a0461fd0322b1e33e2e9a5d4f8feeaa5939fdd9fbfa74a85c66fa8f8f6e5190"
+      },
+      {
+        "path": "src/errors.rs",
+        "sha256": "17a9810c2cc673ffe69891b023f4d9e3dbcfc632e34939700ccc6434bedd3ddf"
+      },
+      {
+        "path": "src/links.js",
+        "sha256": "a81bcb3413351f5a09110a9202be13ee46041b9eaf0ae6d094cee1d38188c7c7"
+      },
+      {
+        "path": "src/main.rs",
+        "sha256": "32a1b7f0e48bf309361ae0330eec4c260f7f71b132df82c805f691e1cc61d473"
+      },
+      {
+        "path": "src/navigation.rs",
+        "sha256": "e67e055b71b1a08d09e019e862e511ea9b5e17a1eac188cdcc1d78e899500143"
+      },
+      {
+        "path": "src/paths.rs",
+        "sha256": "a45fdce79fa93f7cd703d5152414156191c5a479311cc4a15486db6c42b85581"
+      },
+      {
+        "path": "src/platform/macos.rs",
+        "sha256": "d374f9eadecb2cc32c363ed2422f3bdae303dd5f8442282230e4a046f07a8bdb"
+      },
+      {
+        "path": "src/platform/mod.rs",
+        "sha256": "61621fe59f879df2d1423f17fdf1f3403daa97373f9bca5b1e7ae9d04386a76b"
+      },
+      {
+        "path": "src/platform/windows.rs",
+        "sha256": "46a34cf2e0befa295920de3d1985b86ea48761827705236a9ecf0890d1c3ad2c"
+      },
+      {
+        "path": "src/webview.rs",
+        "sha256": "15f43ad9a49371078ed3b63cb4587340faab8430fdfea814a0b937111ac5c78f"
+      },
+      {
+        "path": "src/window.rs",
+        "sha256": "8f06806d2d0204961a28963d9443b4aa95f9065408f53be2ef19e38c63c82684"
+      }
+    ]
+  }
 }

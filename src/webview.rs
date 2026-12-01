@@ -80,26 +80,41 @@ impl Registry {
 mod tests {
     use super::*;
     #[test]
-    fn duplicate_failure_events_are_coalesced_until_navigation_completes() {
+    fn duplicate_failure_events_are_coalesced_until_the_request_is_consumed() {
         let recovery = Recovery::default();
         assert!(recovery.failed());
         for _ in 0..10 {
             assert!(!recovery.failed());
         }
         assert!(recovery.retry());
-        recovery.completed();
+        // No NavigationCompleted is needed: the reload may fail offline,
+        // be cancelled, or never finish before another renderer exits.
         assert!(recovery.failed());
         assert!(!recovery.failed());
         assert!(recovery.retry());
-        recovery.completed();
         assert!(recovery.failed());
         assert!(!recovery.retry());
+    }
+
+    #[test]
+    fn recovery_budget_is_not_reset_by_navigation_or_repeated_failures() {
+        let recovery = Recovery::default();
+        for _ in 0..2 {
+            assert!(recovery.failed());
+            assert!(recovery.retry());
+        }
+        for _ in 0..10 {
+            assert!(recovery.failed());
+            assert!(!recovery.retry());
+        }
     }
 }
 
 #[derive(Default)]
 pub(crate) struct Recovery {
     attempts: Cell<u8>,
+    // A queued failure event, not an in-flight navigation. Waiting for page
+    // success here would suppress future crashes after offline/failed reloads.
     pending: Cell<bool>,
 }
 
@@ -107,10 +122,10 @@ impl Recovery {
     pub fn failed(&self) -> bool {
         !self.pending.replace(true)
     }
-    pub fn completed(&self) {
-        self.pending.set(false);
-    }
     pub fn retry(&self) -> bool {
+        // Consume before load_url, which can pump native callbacks. A fresh
+        // process failure during that navigation must be queued independently.
+        self.pending.set(false);
         if self.attempts.get() >= 2 {
             return false;
         }
@@ -143,8 +158,6 @@ pub(crate) fn create(
     let nav_document = document.clone();
     let view_document = document.clone();
     let recovery = Rc::new(Recovery::default());
-    #[cfg(target_os = "macos")]
-    let completed_recovery = recovery.clone();
     let nav_proxy = proxy.clone();
     let popup_proxy = proxy.clone();
     let popup_target = Rc::downgrade(target);
@@ -239,17 +252,7 @@ pub(crate) fn create(
     #[cfg(windows)]
     let builder = platform::configure(builder, popup, root)?;
     #[cfg(target_os = "macos")]
-    let builder = platform::configure(
-        builder.with_on_page_load_handler(move |event, _| {
-            if matches!(event, wry::PageLoadEvent::Finished) {
-                completed_recovery.completed();
-            }
-        }),
-        popup,
-        proxy.clone(),
-        id,
-        recovery.clone(),
-    )?;
+    let builder = platform::configure(builder, popup, proxy.clone(), id, recovery.clone())?;
     let webview = builder.build(&window).map_err(|_| "Could not initialize the system WebView. Check the runtime, data directory and that the previous Messenger version is closed.")?;
     #[cfg(windows)]
     platform::attach(

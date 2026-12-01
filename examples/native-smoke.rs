@@ -192,6 +192,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Serve canonical recovery navigations locally too. The wildcard answers
     // every request on this host, including favicons, without network fallback.
     let recovery_html = std::fs::read(fixture_dir.join("native-probe.html"))?;
+    let fail_recovery = Rc::new(Cell::new(false));
+    let fail_request = fail_recovery.clone();
+    let recovery_navigation_failed = Rc::new(Cell::new(false));
+    let failed_navigation = recovery_navigation_failed.clone();
     // SAFETY: UI thread; response streams copy fixture bytes; callback owns no view.
     unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -207,6 +211,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let mut uri = windows::core::PWSTR::null();
                         args.Request()?.Uri(&mut uri)?;
                         let is_document = take_pwstr(uri) == navigation::START_URL;
+                        if is_document && fail_request.replace(false) {
+                            // Test-only network failure: Chromium rejects this
+                            // unsafe loopback port without contacting Meta.
+                            args.Request()?
+                                .SetUri(windows::core::w!("https://127.0.0.1:1/"))?;
+                            return Ok(());
+                        }
                         let body = if is_document {
                             recovery_html.as_slice()
                         } else {
@@ -226,6 +237,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Ok(())
                 },
             )),
+            &mut 0,
+        )?;
+        core.add_NavigationCompleted(
+            &webview2_com::NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut success = windows::core::BOOL::default();
+                    args.IsSuccess(&mut success)?;
+                    if !success.as_bool() {
+                        failed_navigation.set(true);
+                    }
+                }
+                Ok(())
+            })),
             &mut 0,
         )?;
     }
@@ -343,10 +367,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         assert!(!views.blob(main_id, view.document.get().wrapping_sub(1), "blob:https://www.messenger.com/stale"));
                         "var b=URL.createObjectURL(new Blob(['cancel fixture'], {type:'text/plain'})); var a=document.createElement('a'); a.href=b; a.download='cancel-probe.txt'; document.body.append(a); a.click(); a.remove(); true"
                     }
-                    12 => {
+                    12 | 14 => {
                         assert_eq!(views.borrow().len(), 1);
                         assert_eq!(cancellations.get(), 1, "native download cancellation requested");
                         assert!(views.downloads.borrow().is_empty(), "terminal/cancelled downloads released reservations");
+                        if stage == 12 { fail_recovery.set(true); }
                         expect_renderer_failure = true;
                         // SAFETY: UI thread; destructive DevTools fault injection
                         // targets only this probe's dedicated, account-free profile.
@@ -357,11 +382,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         stage += 1;
                         return;
                     }
-                    13 => "document.readyState === 'complete' && document.title === 'Native integration probe' && location.pathname === '/messages/'",
-                    14 => { views.recover(main_id, main_id).unwrap(); stage += 1; return; }
+                    13 => {
+                        if !recovery_navigation_failed.get() { return; }
+                        assert_eq!(renderer_failures, 1);
+                        println!("PASS recovery navigation failed; next renderer failure must still dispatch");
+                        stage += 1;
+                        return;
+                    }
                     15 => "document.readyState === 'complete' && document.title === 'Native integration probe' && location.pathname === '/messages/'",
                     16 => {
-                        assert_eq!(renderer_failures, 1, "one renderer failure consumes one recovery");
+                        assert_eq!(renderer_failures, 2, "both actual renderer failures consumed one recovery each");
                         assert!(views.recover(main_id, main_id).is_err(), "third recovery is refused");
                         println!("PASS: downloads from two windows, UI flag, popup limit/idempotent close, stale blob rejection and bounded recovery");
                         expect_browser_failure = true;

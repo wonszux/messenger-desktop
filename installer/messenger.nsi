@@ -22,7 +22,18 @@ ${UnStrCase}
 !ifndef APP_VERSION
   !error "Pass /DAPP_VERSION from Cargo metadata"
 !endif
-!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Messenger"
+; Test builds use separate registry/shortcut names, never the real installation.
+!ifdef TEST_NAMESPACE
+  !define KEY_PARENT "Software\MessengerInstallerTests\${TEST_NAMESPACE}"
+  !define LINK_NAME "MessengerTest-${TEST_NAMESPACE}"
+!else
+  !define KEY_PARENT "Software\Microsoft\Windows\CurrentVersion\Uninstall"
+  !define LINK_NAME "Messenger"
+  !ifdef TEST_FAIL_AT
+    !error "Fault injection requires TEST_NAMESPACE"
+  !endif
+!endif
+!define KEY "${KEY_PARENT}\Messenger"
 !define WVKEY "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 ; ICoreWebView2_18 was released with SDK 1.0.1823.32 / Runtime 114.
 !define MIN_WEBVIEW "114.0.0.0"
@@ -31,6 +42,60 @@ Var BackupExe
 Var NewUninstaller
 Var BackupUninstaller
 Var InstalledUninstaller
+Var SetupMutex
+Var RegistryRoot
+Var StageName
+Var StageKey
+Var BackupName
+Var RegistryBackedUp
+Var RegistryInstalled
+Var BackupStart
+Var BackupDesktop
+Var ShortcutsChanged
+Var RollbackFailed
+
+!macro FailAt POINT LABEL
+  !ifdef TEST_FAIL_AT
+    !if "${TEST_FAIL_AT}" == "${POINT}"
+      Goto ${LABEL}
+    !endif
+  !endif
+!macroend
+
+!macro BackupShortcut PATH BACKUP
+  ${If} ${FileExists} "${PATH}"
+    GetTempFileName ${BACKUP} "$INSTDIR"
+    ${If} ${Errors}
+      Goto stage_failed
+    ${EndIf}
+    CopyFiles /SILENT "${PATH}" "${BACKUP}"
+    ${If} ${Errors}
+      Goto stage_failed
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro RestoreShortcut PATH BACKUP
+  ClearErrors
+  ${If} ${BACKUP} != ""
+    CopyFiles /SILENT "${BACKUP}" "${PATH}"
+  ${ElseIf} ${FileExists} "${PATH}"
+    Delete "${PATH}"
+  ${EndIf}
+  ${If} ${Errors}
+    StrCpy $RollbackFailed 1
+  ${EndIf}
+!macroend
+
+!macro AcquireSetupLock
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\${LINK_NAME}-Setup")p.s'
+  Pop $SetupMutex
+  System::Call 'kernel32::GetLastError()i.r0'
+  ${If} $SetupMutex == 0
+  ${OrIf} $0 == 183
+    Abort "Another Messenger setup is running, or its lock is unavailable."
+  ${EndIf}
+!macroend
 Name "Messenger"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Messenger"
@@ -79,7 +144,7 @@ Function ${PREFIX}CheckProcesses
     ${OrIf} $4 == "messenger-desktop-tauri.exe"
       System::Free $1
       System::Call 'kernel32::CloseHandle(p r0)'
-      MessageBox MB_ICONSTOP "Close Messenger before installing or uninstalling."
+      MessageBox MB_ICONSTOP "Close Messenger before installing or uninstalling." /SD IDOK
       Abort
     ${EndIf}
     System::Call 'kernel32::Process32NextW(p r0, p r1)i.r2'
@@ -93,6 +158,8 @@ FunctionEnd
 
 Function .onInit
   SetShellVarContext current
+  ; Keep concurrent setup processes from sharing a destination/registry switch.
+  !insertmacro AcquireSetupLock
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "This build requires 64-bit Windows."
     Abort
@@ -112,6 +179,7 @@ FunctionEnd
 
 Function un.onInit
   SetShellVarContext current
+  !insertmacro AcquireSetupLock
   SetRegView 64
   Call un.CheckProcesses
 FunctionEnd
@@ -160,19 +228,75 @@ Section "Messenger"
   ${EndIf}
   ; Stage on the destination volume. Unique temporary names never overwrite
   ; unknown user files; the previous EXE is retained until all critical writes.
+  Call CheckProcesses
   ClearErrors
   GetTempFileName $NewExe "$INSTDIR"
+  ${If} ${Errors}
+    Goto stage_failed
+  ${EndIf}
   GetTempFileName $NewUninstaller "$INSTDIR"
+  ${If} ${Errors}
+    Goto stage_failed
+  ${EndIf}
   CopyFiles /SILENT "$PLUGINSDIR\messenger-desktop.exe" "$NewExe"
   CopyFiles /SILENT "$PLUGINSDIR\uninstall.exe" "$NewUninstaller"
   ${If} ${Errors}
     Goto stage_failed
   ${EndIf}
+  !insertmacro FailAt "stage" stage_failed
+  ; Stage complete metadata before replacing any installed file. Rename keys
+  ; through an explicit 64-bit parent handle; the old subtree is the rollback.
+  System::Call 'advapi32::RegCreateKeyExW(p 0x80000001, w "${KEY_PARENT}", i 0, p 0, i 0, i 0xF013F, p 0, *p .r0, p 0)i.r1'
+  StrCpy $RegistryRoot $0
+  ${If} $1 != 0
+    Goto stage_failed
+  ${EndIf}
+  ${GetFileName} "$PLUGINSDIR" $0
+  StrCpy $StageName "Messenger-stage-$0"
+  StrCpy $BackupName "Messenger-backup-$0"
+  StrCpy $StageKey "${KEY_PARENT}\$StageName"
+  ClearErrors
+  CreateShortcut "$PLUGINSDIR\Messenger.lnk" "$INSTDIR\messenger-desktop.exe"
+  !insertmacro BackupShortcut "$SMPROGRAMS\${LINK_NAME}.lnk" $BackupStart
+  !insertmacro BackupShortcut "$DESKTOP\${LINK_NAME}.lnk" $BackupDesktop
+  WriteRegStr HKCU "$StageKey" "DisplayName" "Messenger"
+  WriteRegStr HKCU "$StageKey" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKCU "$StageKey" "Publisher" "fabia"
+  WriteRegStr HKCU "$StageKey" "DisplayIcon" '$\"$INSTDIR\messenger-desktop.exe$\"'
+  WriteRegStr HKCU "$StageKey" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "$StageKey" "MainBinaryName" "messenger-desktop.exe"
+  !ifdef TEST_FAIL_AT
+    !if "${TEST_FAIL_AT}" == "registry-write"
+      ; Simulate a failed write followed by successful writes: GetSize must
+      ; never clear that error and allow a partially staged key to commit.
+      DeleteRegValue HKCU "$StageKey" "MainBinaryName"
+      SetErrors
+    !endif
+  !endif
+  WriteRegStr HKCU "$StageKey" "UninstallString" '$\"$INSTDIR\uninstall.exe$\"'
+  WriteRegStr HKCU "$StageKey" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
+  WriteRegDWORD HKCU "$StageKey" "NoModify" 1
+  WriteRegDWORD HKCU "$StageKey" "NoRepair" 1
+  ${If} ${Errors}
+    Goto stage_failed
+  ${EndIf}
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  ${If} ${Errors}
+    Goto stage_failed
+  ${EndIf}
+  WriteRegDWORD HKCU "$StageKey" "EstimatedSize" $0
+  ${If} ${Errors}
+    Goto stage_failed
+  ${EndIf}
+  !insertmacro FailAt "registry-stage" stage_failed
   StrCpy $BackupExe ""
   StrCpy $BackupUninstaller ""
   StrCpy $InstalledUninstaller 0
   ${If} ${FileExists} "$INSTDIR\messenger-desktop.exe"
     GetTempFileName $BackupExe "$INSTDIR"
+    ${If} ${Errors}
+      Goto stage_failed
+    ${EndIf}
     Delete "$BackupExe"
     Rename "$INSTDIR\messenger-desktop.exe" "$BackupExe"
     ${If} ${Errors}
@@ -183,8 +307,12 @@ Section "Messenger"
   ${If} ${Errors}
     Goto rollback
   ${EndIf}
+  !insertmacro FailAt "exe" rollback
   ${If} ${FileExists} "$INSTDIR\uninstall.exe"
     GetTempFileName $1 "$INSTDIR"
+    ${If} ${Errors}
+      Goto rollback
+    ${EndIf}
     Delete "$1"
     Rename "$INSTDIR\uninstall.exe" "$1"
     ${If} ${Errors}
@@ -197,23 +325,28 @@ Section "Messenger"
     Goto rollback
   ${EndIf}
   StrCpy $InstalledUninstaller 1
-  CreateShortcut "$SMPROGRAMS\Messenger.lnk" "$INSTDIR\messenger-desktop.exe"
-  CreateShortcut "$DESKTOP\Messenger.lnk" "$INSTDIR\messenger-desktop.exe"
-  WriteRegStr HKCU "${KEY}" "DisplayName" "Messenger"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "${APP_VERSION}"
-  WriteRegStr HKCU "${KEY}" "Publisher" "fabia"
-  WriteRegStr HKCU "${KEY}" "DisplayIcon" '$\"$INSTDIR\messenger-desktop.exe$\"'
-  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${KEY}" "MainBinaryName" "messenger-desktop.exe"
-  WriteRegStr HKCU "${KEY}" "UninstallString" '$\"$INSTDIR\uninstall.exe$\"'
-  WriteRegStr HKCU "${KEY}" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
-  WriteRegDWORD HKCU "${KEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  !insertmacro FailAt "uninstaller" rollback
+  System::Call 'advapi32::RegRenameKey(p $RegistryRoot, w "Messenger", w "$BackupName")i.r0'
+  ${If} $0 == 0
+    StrCpy $RegistryBackedUp 1
+  ${ElseIf} $0 != 2
+    Goto rollback
+  ${EndIf}
+  !insertmacro FailAt "registry-backup" rollback
+  System::Call 'advapi32::RegRenameKey(p $RegistryRoot, w "$StageName", w "Messenger")i.r0'
+  ${If} $0 != 0
+    Goto rollback
+  ${EndIf}
+  StrCpy $RegistryInstalled 1
+  !insertmacro FailAt "registry" rollback
+  StrCpy $ShortcutsChanged 1
+  ClearErrors
+  CopyFiles /SILENT "$PLUGINSDIR\Messenger.lnk" "$SMPROGRAMS\${LINK_NAME}.lnk"
   ${If} ${Errors}
     Goto rollback
   ${EndIf}
-  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
-  WriteRegDWORD HKCU "${KEY}" "EstimatedSize" $0
+  !insertmacro FailAt "shortcut" rollback
+  CopyFiles /SILENT "$PLUGINSDIR\Messenger.lnk" "$DESKTOP\${LINK_NAME}.lnk"
   ${If} ${Errors}
     Goto rollback
   ${EndIf}
@@ -225,6 +358,9 @@ Section "Messenger"
   ${If} $BackupUninstaller != ""
     Delete "$BackupUninstaller"
   ${EndIf}
+  Delete "$BackupStart"
+  Delete "$BackupDesktop"
+  DeleteRegKey HKCU "${KEY_PARENT}\$BackupName"
   ${If} ${FileExists} "$INSTDIR\messenger-desktop-tauri.exe"
     ClearErrors
     Delete "$INSTDIR\messenger-desktop-tauri.exe"
@@ -234,6 +370,23 @@ Section "Messenger"
   ${EndIf}
   Goto done
 rollback:
+  ${If} $ShortcutsChanged == 1
+    !insertmacro RestoreShortcut "$SMPROGRAMS\${LINK_NAME}.lnk" $BackupStart
+    !insertmacro RestoreShortcut "$DESKTOP\${LINK_NAME}.lnk" $BackupDesktop
+  ${EndIf}
+  ${If} $RegistryInstalled == 1
+    ClearErrors
+    DeleteRegKey HKCU "${KEY}"
+    ${If} ${Errors}
+      StrCpy $RollbackFailed 1
+    ${EndIf}
+  ${EndIf}
+  ${If} $RegistryBackedUp == 1
+    System::Call 'advapi32::RegRenameKey(p $RegistryRoot, w "$BackupName", w "Messenger")i.r0'
+    ${If} $0 != 0
+      StrCpy $RollbackFailed 1
+    ${EndIf}
+  ${EndIf}
   ClearErrors
   ${If} $InstalledUninstaller == 1
     Delete "$INSTDIR\uninstall.exe"
@@ -256,9 +409,21 @@ rollback:
 stage_failed:
   Delete "$NewExe"
   Delete "$NewUninstaller"
-  MessageBox MB_ICONSTOP "Installation failed. The previous application was preserved. Check free space and permissions, close Messenger, and retry. Shortcuts or uninstall metadata may need repair by rerunning setup."
+  ${If} $StageKey != ""
+    DeleteRegKey HKCU "$StageKey"
+  ${EndIf}
+  ${If} $RollbackFailed == 1
+    MessageBox MB_ICONSTOP "Installation failed and metadata could not be fully restored. Backups remain in $INSTDIR and HKCU\${KEY_PARENT}\$BackupName. Close Messenger and rerun setup to repair. User data was preserved." /SD IDOK
+  ${Else}
+    Delete "$BackupStart"
+    Delete "$BackupDesktop"
+    MessageBox MB_ICONSTOP "Installation failed. The previous application was preserved. Check free space and permissions, close Messenger, and retry. User data was preserved." /SD IDOK
+  ${EndIf}
+  System::Call 'advapi32::RegCloseKey(p $RegistryRoot)'
+  SetErrorLevel 1
   Abort
 done:
+  System::Call 'advapi32::RegCloseKey(p $RegistryRoot)'
 SectionEnd
 
 Section "Uninstall"
@@ -269,10 +434,26 @@ Section "Uninstall"
       Abort "Could not remove Messenger. Close the application and retry."
     ${EndIf}
   ${EndIf}
+  ; Keep the uninstaller available for retry until metadata cleanup succeeds.
+  ClearErrors
+  ${If} ${FileExists} "$SMPROGRAMS\${LINK_NAME}.lnk"
+    Delete "$SMPROGRAMS\${LINK_NAME}.lnk"
+  ${EndIf}
+  ${If} ${FileExists} "$DESKTOP\${LINK_NAME}.lnk"
+    Delete "$DESKTOP\${LINK_NAME}.lnk"
+  ${EndIf}
+  ${If} ${Errors}
+    Abort "Could not remove Messenger shortcuts. Check permissions and rerun uninstall."
+  ${EndIf}
+  ReadRegStr $0 HKCU "${KEY}" "UninstallString"
+  ${If} $0 != ""
+    ClearErrors
+    DeleteRegKey HKCU "${KEY}"
+    ${If} ${Errors}
+      Abort "Could not remove Messenger uninstall metadata. Check permissions and retry."
+    ${EndIf}
+  ${EndIf}
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\Messenger.lnk"
-  Delete "$DESKTOP\Messenger.lnk"
-  DeleteRegKey HKCU "${KEY}"
   ; Never delete APP_ID data, EBWebView, cookies, logs or encryption storage.
 SectionEnd

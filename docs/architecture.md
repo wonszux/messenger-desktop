@@ -34,7 +34,10 @@ fixture verifies opener access, downloads and close behavior without them; Mac
 functional lifecycle validation is still required. No COM initialization or
 CoUninitialize calls were added; Tao retains its COM ownership.
 
-Renderer failures are coalesced until successful navigation. The main view gets
+Renderer failures are coalesced only while a failure event is queued. Consuming
+that event clears `pending` **before** calling `load_url`; it never waits for a
+successful page load. Offline, cancelled or indefinitely unfinished navigation
+therefore cannot suppress the next renderer failure. The main view gets
 at most two recovery requests during its lifetime. Failed popups close instead
 of loading the main URL. Browser-process exit and exhausted/failed main recovery
 close the views and show a fatal message outside native callbacks. There is no
@@ -58,15 +61,33 @@ Wry's URL-only callbacks do not expose gestures or initiating frames. Windows
 reads NavigationStarting.IsUserInitiated plus the current top-document source,
 and NewWindowRequested.IsUserInitiated plus OriginalSourceFrameInfo before Wry's
 deferral discards metadata. External HTTP(S) dispatch is queued outside callbacks;
-missing/untrusted metadata fails closed. Native frame metadata may be unavailable
+missing/out-of-scope metadata fails closed. `Source` is **not** the initiating
+frame: a frame navigating the top document can pass the top-document scope check.
+`IsUserInitiated` is browser activation metadata; host API navigation is also
+classified as user initiated, and an onclick handler can open a popup. It cannot
+separate every script action from deliberate physical input. `IsRedirected`
+identifies a redirect hop, not the original click; such external hops are denied,
+without retaining/replaying a gesture. Direct HTTP(S) links to Meta link shims
+(`l.facebook.com`, `l.messenger.com`) are handed intact to the system browser;
+the wrapper does not unwrap their query strings or follow redirects itself.
+Native frame metadata may be unavailable
 on older API-minimum runtimes, so external popup dispatch can be denied there.
 No custom protocols, command lines or JS-to-Rust bridge are exposed. mailto/tel
 and all other OS schemes are blocked in shared policy and native frame dispatch.
 macOS lacks the corresponding Wry metadata adapter and currently fails closed
 for external navigation; this functional limitation is an explicit release gate.
+WebKit itself exposes `WKNavigationAction.navigationType` and `sourceFrame`, but
+Wry 0.58.2 discards these before the URL-only callback. A JS click bridge would
+not restore native provenance, and replacing Wry's delegates would be a larger,
+unvalidated adapter. Neither is introduced in this stabilization pass. HTTP
+attachment handling varies between download requests and navigation/new-window
+requests; policy tests are not proof that real Messenger attachments work.
 
-Only the existing blob-anchor integration script is injected. It preserves
-`download`, Unicode names, page cancellation handlers and native window.open.
+Only the existing blob-anchor integration script is injected. Explicit
+`download` anchors retain names and page cancellation handlers, and native
+window.open is unchanged. The fallback for blob anchors without `download`
+stops further click propagation; it can bypass site preview/cancellation handlers
+and still requires live attachment validation. It is not a general browser-compatibility guarantee.
 Queued blob fallbacks carry a view/document generation and are rejected after
 observed navigation or view closure. They use JSON escaping, no fetch/base64/file
 buffers or retry loop. Browser execution remains asynchronous: navigation after
@@ -138,10 +159,19 @@ Windows CRT linkage remains explicitly static. Package scripts verify the signed
 Evergreen bootstrapper. NSIS stages unique files on the destination volume, retains
 the previous EXE/uninstaller through critical writes, checks errors and attempts
 rollback; it never recursively deletes the install directory or touches profiles.
-It is not a power-loss-atomic transaction, and shortcuts/registry can need repair
-by rerunning setup after failure. The known legacy binary is removed only after
+Temporary filename creation is checked before any copy/rename. A staged uninstall
+registry subtree is switched using native `RegRenameKey` (Windows 10+); the old
+subtree and both shortcuts remain available for rollback through the final write.
+Setup/uninstall share a session mutex. Uninstall retains its repair executable
+until shortcut and registry cleanup succeeds. Rollback failures retain backups
+and report repair instructions. This is not a power-loss-atomic transaction;
+disk/permission changes can also prevent rollback itself. The known legacy binary is removed only after
 commit. Cargo is the version authority: build.rs checks Windows/plist metadata,
-and packaging passes Cargo's version to NSIS. CI retains Windows x64, macOS ARM64
+including the application manifest, and packaging passes Cargo's version to NSIS.
+MSVC `/Brepro` removes varying link-time/PDB metadata; two local app rebuilds
+with the same source/toolchain produced identical EXEs. This does not promise
+reproducibility across different compilers, source paths or bootstrapper versions.
+CI retains Windows x64, macOS ARM64
 and Intel, pins Actions to SHA and sets bounded integration/job timeouts. No
 automatic release/update, signing secrets or checked-in executables are added.
 
@@ -156,4 +186,8 @@ automatic release/update, signing secrets or checked-in executables are added.
   [exclusive profile access](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2environmentoptions2),
   [actual data directory](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2environment7)
 - [New-window gesture/frame contract](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2newwindowrequestedeventargs),
+  [frame snapshot](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2newwindowrequestedeventargs3),
+  [navigation activation/redirect contract](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2navigationstartingeventargs),
+  [current top-document Source](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2),
+  [WebKit navigation action](https://developer.apple.com/documentation/webkit/wknavigationaction),
   [Rust CRT linkage](https://doc.rust-lang.org/reference/linkage.html#static-and-dynamic-c-runtimes)

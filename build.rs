@@ -30,8 +30,20 @@ fn main() {
         )),
         "Cargo and macOS build versions differ"
     );
+    let manifest = std::fs::read_to_string("resources/app.manifest").expect("Windows manifest");
+    assert!(
+        manifest.contains(&format!("version=\"{version}.0\"")),
+        "Cargo and Windows manifest versions differ"
+    );
     #[cfg(windows)]
-    embed_resource::compile("resources/windows.rc", embed_resource::NONE)
-        .manifest_required()
-        .expect("Windows resources must compile");
+    {
+        // MSVC otherwise embeds the link time and a random PDB identifier even
+        // in a stripped EXE. Keep identical local release builds comparable.
+        if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|target| target == "msvc") {
+            println!("cargo:rustc-link-arg=/Brepro");
+        }
+        embed_resource::compile("resources/windows.rc", embed_resource::NONE)
+            .manifest_required()
+            .expect("Windows resources must compile");
+    }
 }

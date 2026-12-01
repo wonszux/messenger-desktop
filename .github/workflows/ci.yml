@@ -53,6 +53,9 @@ jobs:
           $env:MESSENGER_DATA_DIR = Join-Path $env:RUNNER_TEMP ('messenger-probe-' + [guid]::NewGuid().ToString('N'))
           cargo run --locked --example native-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Installer rollback matrix (isolated metadata)
+        shell: pwsh
+        run: ./scripts/test-installer.ps1 -Makensis 'C:/Program Files (x86)/NSIS/makensis.exe'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: messenger-windows-x64-unsigned
@@ -78,6 +81,10 @@ jobs:
         with:
           toolchain: stable
           components: clippy
+      - name: Check declared MSRV on macOS
+        run: |
+          rustup toolchain install 1.92.0 --profile minimal
+          cargo +1.92.0 check --locked --all-targets
       - run: cargo check --locked --all-targets
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

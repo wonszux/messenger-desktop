@@ -1,33 +1,130 @@
 # Verification and release gate
 
+## Final stabilization from `b2e0047` (2026-12-01)
+
+Branch `refactor/native-wry-tao`, input
+`b2e004785260fa69d118d8367b5ac3858288aeb7`. Changes remain local and uncommitted;
+no push, merge, CI dispatch or release publication was performed. Windows 11 Pro
+10.0.26300, rustc 1.99.1, MSVC 14.51.36260.0, WebView2 158.0.4370.45, x64.
+Only newly generated isolated WebView profiles were opened. No private account,
+normal browser profile, cookies, session or conversation history was inspected.
+
+| Priority / finding | Outcome |
+|---|---|
+| P1: `Recovery.pending` waited for successful navigation and suppressed later failures after offline/error/cancel | Pending now means only a queued event; cleared when consumed, before reentrant navigation; two lifetime attempts retained |
+| P1: installer rolled files back but retained partial shortcut/registry writes | Stage complete registry metadata; retain/restore the original subtree and shortcuts through commit; check each temp allocation before use |
+| P1: uninstall could remove its repair executable before metadata cleanup failed | Check cleanup before deleting the uninstaller; setup/uninstall share a mutex |
+| P2: runtime sampler compared Chromium's directory to the WebView2 root and rounded fractional CPU deltas through `Math.Max(Int32, Int32)` | Compare the exact isolated `root/EBWebView` child, retain ancestry/path/creation-time checks, use double precision and sample wrapper CPU separately; discard the first CPU series |
+| P2: `.NET MainWindowHandle` can select Tao's visible internal thread-event window, invalidating startup/close measurements | Test-only Win32 probe matches the actual static main-window class/title inside the verified owned PID; also confirms minimized/restored state |
+| P2: identical release relinks changed 19 PE metadata bytes | MSVC `/Brepro`; two local app rebuilds have identical SHA-256 |
+| P2: Cargo version checks omitted Windows application manifest | Manifest version checked alongside RC/plist; MSRV check added to both Mac CI runners |
+| API limit: top-navigation `Source` does not identify an initiating frame; activation does not prove a physical click | Documented precisely; no new JS bridge or delegate replacement, redirects are not granted inherited activation |
+| Existing release gates: real account workflows and incomplete macOS external/download integration | Remain unverified/incomplete; no successful-feature claim |
+
+Reviewed every tracked source, resource, script, test, workflow and document,
+including dependency/feature trees for Windows x64 and both Apple targets.
+No additional unused dependency/feature or obsolete tracked asset was established.
+Removed only the obsolete `Recovery::completed` path, its Windows success reset
+and macOS page-load callback/extra `Rc` owner. Existing icons, regression tests,
+build-measurement scripts and historical measurements/architecture decisions stay.
+Removed four obsolete untracked Tauri-generated JSON schemas from
+`src-tauri/gen/schemas/` (ACL manifests, capabilities and duplicate desktop/Windows
+schemas); these are regenerable build outputs, not session/history records.
+The pre-existing untracked `src-tauri/target/` build artifacts were left untouched;
+the Cargo target ignore rule now covers nested directories too, avoiding accidental
+addition of historical build binaries.
+
+| Local verification of this tree | Result |
+|---|---|
+| Rust tests / DOM tests | 13 / 16 passed |
+| fmt / Clippy all targets with warnings denied | Passed |
+| Windows MSRV 1.92.0 all-target check / release build | Passed |
+| Production native fixture | Passed, including actual renderer crash -> failed recovery navigation -> second actual renderer crash -> successful recovery -> refusal of third attempt; actual browser-process crash and shutdown |
+| New/old profile concurrency and native/native second instance | Exclusion and reopening passed; historical Tauri contender still hangs without creating a competing browser; no legacy production workaround added |
+| Installer matrix | 32 passed: 27 staged-fault/success cases plus five real locked EXE/uninstaller/shortcut cases; original registry values/subkeys and unknown files preserved; active-Messenger preflight refused with exit 2 before creating install directory/metadata |
+| CRT / bootstrapper / packaging | OS-only release imports, valid Microsoft bootstrapper signature, NSIS package built |
+| Release EXE reproducibility | Two application-package rebuilds after clean gave identical SHA-256; same compiler, source path and cached dependencies |
+| Live executable start / normal close | 18 accepted launches across the three builds; native main-window identity, restored/minimized state, normal exit and disappearance of owned WebView2 descendants checked. Page GUI/content was not verified |
+| Runtime samples | See benchmarks.md and measurements.json; window appearance is not Messenger readiness |
+| Current native macOS build/package/runtime | Not performed on this Windows machine; no cross-check is called native validation |
+
+The network regression substitutes a rejected loopback-port request inside the
+**fixture only**. Native NavigationCompleted reported failure and the next actual
+renderer fault still dispatched. It is not a real Messenger offline/call test.
+Installer tests compile the same NSIS source with dedicated registry/shortcut
+names and controlled fault points, seed old-install file/registry sentinels, then
+check rollback and successful install/uninstall. This proves neither live Tauri
+session migration nor resilience to power loss/disk-full/unrecoverable ACL changes.
+
+The Windows Computer Use helper failed to connect to its native pipe after retry
+and reinitialization. Therefore real clicks/modifiers, frame/redirect provenance,
+visible login/readiness, native download-panel interaction and notification/call
+UX were not observed in this run. The separate native benchmark probe can check
+window identity/minimization/closure, but cannot verify page content or interactions.
+Rust/DOM/native fixture tests do not substitute
+for those checks. No system network, camera, microphone or privacy settings changed.
+
+CI configuration retains pinned action SHAs, read-only token permissions, Windows
+x64 and real macOS ARM64 (`macos-15`) / Intel (`macos-15-intel`) jobs
+([GitHub runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)). Installer
+regression tests now run after the isolated native probe. Current remote CI was
+not executed. Stable Rust/runner images and the Evergreen bootstrapper are moving
+inputs: this is locked-dependency building, not a byte-reproducible distribution
+across machines/dates. No signing/notarization or publisher reputation is provided;
+unsigned Windows binaries can trigger SmartScreen and unsigned/unnotarized Mac
+bundles can be blocked by Gatekeeper. Do not prescribe disabling those protections.
+No automatic updater/publication was added; distribution remains manual artifacts
+with SHA-256 checksums. The unchanged version 1.0.0 is consistent across metadata;
+a future public update should receive its own version after release approval.
+
+### Short operator checklist (disposable account/profile)
+
+1. In a separate PowerShell, set both `MESSENGER_DATA_DIR` and
+   `WEBVIEW2_USER_DATA_FOLDER` to the same **new absolute directory**. Start the
+   chosen EXE, log in yourself using a test account, complete 2FA/checkpoints,
+   restart and verify session/history, then logout/relogin. Never copy a live profile.
+2. With a second consenting test participant, exchange messages/files, copy/paste
+   text and images, test voice/video in both directions. Approve/deny camera/mic
+   yourself and verify retry after denial. Check incoming calls and notifications
+   while active/minimized and before the first page interaction.
+3. Click normal links, Meta redirect links, Ctrl/middle/Shift links, HTTP/PDF/photo
+   attachments and popup flows. Confirm expected browser/download behavior and
+   that mailto/tel/custom protocols do not launch system handlers. Exercise an
+   untrusted iframe requesting top navigation and new windows in a native fixture;
+   record the API limitation instead of expecting a physical-click guarantee.
+4. In native download UI, cancel, interrupt, reconnect/resume and Open a completed
+   file. Preserve an existing same-name file. Disconnect/reconnect networking
+   yourself during loading, download and a call; verify usable recovery/reload.
+5. In a disposable Windows user/VM, install the original Tauri package, create a
+   test session/history, close it, upgrade to native, reinstall, run twice and
+   uninstall. Verify session/history before uninstall and profile preservation
+   afterwards. Test missing/outdated WebView2, custom paths, locked files,
+   read-only registry/shortcuts, disk-full and interrupted setup. Do not run both
+   versions against one profile at once. Browser schema rollback is not promised.
+6. On physical ARM64 and Intel Macs (separate test user), run native CI/build and
+   package checks plus this entire feature matrix, WKWebView termination,
+   save-panel reentrancy, permission prompts and Gatekeeper/signing/notarization.
+   External dispatch and full download/popup UX are known incomplete gates.
+7. For performance acceptance, use equivalent usable conversations and cache
+   states, time visible readiness separately, include verified minimized CPU and
+   at least a 30-minute message/call session. OS-cold startup requires a separate
+   controlled reboot/cache protocol; a fresh profile is not a cold OS cache.
+
+**Recommendation: NO-GO for merge to main; NO-GO for public release.** Local
+stabilization checks alone do not close real-account regression and macOS gates.
+Reassess merge after current native CI and the Windows operator matrix; public
+cross-platform release also requires native Mac feature validation and resolving
+its known incomplete behavior. Signing/notarization risks require an explicit
+distribution decision. No user-account testing is authorized by this report.
+
+## Earlier hardening evidence (retained; not current-tree validation)
+
 Compilation, native fixtures and live account behavior are separate evidence.
 The migration input was `cebbc4d1fdcbb0fe3238b9b968223d46ce1c1024` on
 `refactor/native-wry-tao`; legacy comparison is `26ff3be`. The user supplied a
 successful prior CI run [46528901186](https://github.com/wonszux/messenger-desktop/actions/runs/46528901186)
 for Windows x64, macOS ARM64 and Intel. No remote workflow was started for these
 local edits. That earlier result does not validate the current working tree.
-
-## Local checks, 2026-12-01
-
-Windows x64, Rust 1.94.0, MSVC Build Tools 2022 14.44.35207, static CRT and the
-unchanged s/full-LTO/one-codegen-unit release profile. The initially auto-selected
-MSVC 18 toolset lacked desktop CRT headers/libs; selecting the already installed
-Build Tools 2022 resolved the build failure without changing project linkage.
-
-| Check | Result |
-|---|---|
-| `cargo fmt --all -- --check` | Passed |
-| `cargo clippy --locked --all-targets -- -D warnings` | Passed |
-| `cargo test --locked` | 12 passed |
-| `cargo build --release --locked` | Passed |
-| `node --test tests/*.test.mjs` | 16 passed |
-| `cargo +1.92.0 check --locked --all-targets` | Passed on Windows; declared MSRV retained |
-| Feature trees: Windows x64, macOS ARM64/Intel | Inspected; Wry/Tao versions unchanged, no framework/runtime additions |
-| Apple ARM64/Intel `cargo check --all-targets` with `DOCS_RS=1` | Passed (including Clippy); **type checks only**, Objective-C helper compilation bypassed, no native linking/runtime claim |
-| Windows native fixture | Passed; details below |
-| Release PE imports | OS DLLs only; no VCRUNTIME/MSVCP140 prerequisite |
-| NSIS compilation + Microsoft bootstrapper Authenticode | Passed; installer not executed against the user's installation |
-| Runtime-measurement script parsing and no-window timeout | Passed; no RAM/CPU/energy improvement inferred |
 
 ## Native Windows fixture
 
@@ -96,25 +193,3 @@ exclusion protect the environment, but the old version's hang remains a legacy
 startup/rollback limitation, not evidence of graceful failure in both versions.
 System-policy overrides were not edited or injected; environment override and
 actual-directory getter paths were exercised.
-
-## Remaining release blockers / unperformed checks
-
-Use disposable accounts/profiles; record OS, runtime, revision and sanitized
-result. Do not copy tokens, keys, URLs or conversation content into diagnostics.
-
-| Scenario | Windows | macOS |
-|---|---|---|
-| Fresh login, 2FA, checkpoint, logout at Facebook messages | Not performed; account-free requests reach login/block pages | Not performed |
-| Existing session, encrypted history and restart/rollback continuity | Not performed; origin compatibility is not assumed | Named-store continuity/migration unverified |
-| Message delivery, notifications, uploads, clipboard, camera/mic and voice/video calls, including minimized/incoming before first interaction | Not performed | Not performed; bundle/entitlement validation required |
-| Real HTTP/PDF/photo/document attachments; native progress, cancel, interruption, resume, Open file; disk-full and setup-error injection | Local text files/registry tests only; full UX/failure matrix pending | Full download UX incomplete; NSSavePanel reentrancy needs upstream API/native device work |
-| Genuine user clicks/modifiers, frame/redirect provenance, OAuth/postMessage and call popups | Fixture and policy tests only; live OS/account matrix pending | External dispatch and scripted popup close remain blocked/incomplete |
-| Distinct-process popup crash and live-call failure recovery | Synthetic popup policy + isolated main/browser faults passed; live/shared-process effects pending | Device fault injection pending |
-| Clean per-user install, partial-write/locked-file/power-loss upgrade, custom path, missing/outdated runtime, uninstall preserving data | Compiler/signature/import checks only; disposable user/VM required | Native install, signing/notarization pending |
-| Real Apple builds of this working tree, physical ARM64 and Intel devices | Not applicable | Not performed locally; prior CI success applies to input revision only |
-| Comparable startup/readiness, RAM, CPU, long sessions and energy | Not measured | Not measured |
-
-The synchronous macOS download callback cannot safely host an asynchronous save
-sheet through Wry's current bool/path API. No speculative full WebKit delegate is
-added. Compilation alone does not qualify macOS support. No release is authorized
-by passing this local checklist.
